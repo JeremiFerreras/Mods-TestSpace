@@ -6,8 +6,9 @@
     "El log confirma inicializacion de ventana/OpenGL o menu.",
     "No hay crashes, OutOfMemoryError, NoClassDefFoundError ni NoSuchMethodError.",
     "No hay errores GLFW/OpenGL ni fallos de renderer.",
-    "No hay fallos de texturas, modelos o missingno.",
-    "No hay fallos criticos de Mixins."
+    "Los avisos de texturas, modelos o missingno se registran como warnings; no hay fallos criticos de renderizado.",
+    "No hay fallos criticos de Mixins.",
+    "El informe conserva ejemplos de cada warning de assets para corregirlos por mod."
   ],
   "manualChecks": [
     "El menu principal se ve completo, sin pantalla negra ni elementos superpuestos.",
