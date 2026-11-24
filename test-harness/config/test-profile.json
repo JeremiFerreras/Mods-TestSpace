@@ -1,0 +1,22 @@
+{
+  "minecraftVersion": "1.21.1",
+  "neoforgeVersion": "21.1.265",
+  "javaMajor": 21,
+  "serverXmsMb": 2048,
+  "serverXmxMb": 4096,
+  "memoryAlertMb": 3584,
+  "metricsIntervalSeconds": 5,
+  "serverStartupTimeoutSeconds": 180,
+  "serverViewDistance": 8,
+  "serverSimulationDistance": 8,
+  "serverMaxPlayers": 8,
+  "folders": {
+    "clientOnly": "01 - CLIENTE (solo cliente)",
+    "serverOnly": "02 - SERVIDOR (solo servidor)",
+    "both": "03 - AMBOS (cliente y servidor)"
+  },
+  "client": {
+    "launcher": "PrismLauncher",
+    "instanceName": "Mods-TestSpace NeoForge 1.21.1"
+  }
+}

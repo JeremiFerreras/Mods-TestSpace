@@ -1,0 +1,15 @@
+{
+  "name": "client-smoke",
+  "description": "Lista inicial de comprobaciones graficas y de interaccion.",
+  "checks": [
+    "El menu principal abre sin crash.",
+    "El mundo de prueba carga sin errores de renderizado.",
+    "El inventario abre y permite mover objetos.",
+    "JEI muestra recetas.",
+    "Xaero Minimap y Xaero World Map abren.",
+    "Las pantallas de configuracion de mods abren.",
+    "No hay texturas moradas, entidades invisibles ni HUD duplicado.",
+    "El cliente puede conectarse al servidor de prueba."
+  ],
+  "manual": true
+}
