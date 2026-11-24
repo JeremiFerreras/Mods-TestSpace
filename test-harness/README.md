@@ -36,3 +36,18 @@ Los archivos generados estan dentro de test-harness/runtime/ y no se mezclan con
 El servidor se inicia con Xms2G y Xmx4G. La alerta de memoria es 3584 MB. La generacion masiva de chunks sera una fase de estres separada mediante AllowChunkGeneration.
 
 La primera version crea el entorno, copia mods, instala NeoForge, inicia el servidor, prepara el cliente y produce metricas y reportes. La cobertura profunda de cada objeto, bloque, entidad y GUI se agregara mediante manifiestos en tests/manifests/.
+
+
+## Prueba del cliente
+
+En Windows, prepara el entorno y sincroniza los mods con una instancia de Prism Launcher:
+
+    pwsh ./test-harness/tools/Start-TestClient.ps1 -PrismLauncher "C:\Ruta\prismlauncher.exe" -PrismRoot "C:\Ruta\PrismLauncher" -InstanceId "mi-instancia" -PrepareOnly
+
+Para arrancar la instancia y analizar el log:
+
+    pwsh ./test-harness/tools/Start-TestClient.ps1 -PrismLauncher "C:\Ruta\prismlauncher.exe" -PrismRoot "C:\Ruta\PrismLauncher" -InstanceId "mi-instancia"
+
+El analizador genera `runtime/client/client-report.json`. Comprueba el arranque del cliente, OpenGL/GLFW, Mixins, texturas, modelos, crashes y memoria insuficiente. Las pruebas de inventario, JEI, mapas, configuraciones, items y entidades siguen siendo una lista manual porque requieren interacción visual real.
+
+En CI se usa una pantalla virtual y una cuenta offline de prueba; no se requieren credenciales reales. Se conserva una captura de pantalla y los logs como artefactos.
