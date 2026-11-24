@@ -6,14 +6,12 @@ plugins {
 group = "mods.testspace"
 version = "client-smoke"
 
+def neoVersion = providers.gradleProperty("neoforgeVersion").orElse("21.1.265")
+def runDir = project.file("run")
+
 java {
     toolchain.languageVersion = JavaLanguageVersion.of(21)
 }
-
-def neoVersion = providers.gradleProperty("neoforgeVersion").orElse("21.1.265")
-def smokeHost = providers.gradleProperty("smokeHost").orElse("127.0.0.1")
-def smokePort = providers.gradleProperty("smokePort").orElse("25565")
-def runDir = project.file("run")
 
 neoForge {
     version = neoVersion.get()
@@ -26,9 +24,6 @@ neoForge {
 
         client {
             client()
-            programArguments.addAll(
-                "--quickPlayMultiplayer", smokeHost.get() + ":" + smokePort.get()
-            )
         }
     }
 
