@@ -186,7 +186,9 @@ class Probes:
             self.curio_setup_error = error
         self.command("give @a minecraft:emerald", "kill @a")
         self.condition("if entity @e[type=corpse:corpse]")
-        self.client("corpse")
+        self.client("respawned", seconds=25)
+        self.command(f"tp @a {self.arena_position(dz=1, centered=True)}")
+        self.client("corpse", seconds=30)
         self.client("transfer")
         self.expect("clear @a minecraft:emerald 0", r"Found 1 matching item")
         return "A real death created a corpse whose menu transferred the test emerald."

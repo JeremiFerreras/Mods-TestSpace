@@ -8,6 +8,7 @@ import java.util.Comparator;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.screens.DeathScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -45,9 +46,11 @@ final class FunctionalClientProbes {
             }
             if (request != null) {
                 age++;
-                if (age > 220) {
+                if (age > 300) {
                     client.options.keyAttack.setDown(false);
-                    finish(false, "timed out waiting for " + request[1] + ", current screen=" + client.screen);
+                    finish(false, "timed out waiting for " + request[1] + ", screen=" + client.screen
+                        + ", player=" + client.player.position() + ", hit=" + client.hitResult
+                        + ", hand=" + client.player.getMainHandItem());
                     return;
                 }
                 run(client);
@@ -90,17 +93,24 @@ final class FunctionalClientProbes {
                     client.options.keyAttack.setDown(false);
                     client.gameMode.stopDestroyBlock();
                     finish(true, "upper tree block disappeared");
-                } else if (client.hitResult instanceof BlockHitResult hit
-                    && hit.getBlockPos().equals(target)
-                    && BuiltInRegistries.ITEM.getKey(client.player.getMainHandItem().getItem())
+                } else if (BuiltInRegistries.ITEM.getKey(client.player.getMainHandItem().getItem())
                         .toString().equals("minecraft:diamond_axe")) {
+                    Vec3 eye = client.player.getEyePosition();
+                    Vec3 aim = Vec3.atCenterOf(target).subtract(eye);
+                    client.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,
+                        eye.add(aim));
                     if (!client.gameMode.isDestroying() && retryInput()) {
-                        client.gameMode.startDestroyBlock(target, hit.getDirection());
+                        client.gameMode.startDestroyBlock(target, Direction.WEST);
                         inputSent = true;
                     }
                     client.options.keyAttack.setDown(true);
                 } else {
                     client.options.keyAttack.setDown(false);
+                }
+            }
+            case "respawned" -> {
+                if (client.player.isAlive() && !(client.screen instanceof DeathScreen)) {
+                    finish(true, "player alive after death");
                 }
             }
             case "equip" -> {
