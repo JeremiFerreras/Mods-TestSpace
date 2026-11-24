@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb imagemagick libgl1-mesa-dri libgl1 libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2t64 libopenal1t64 || sudo apt-get install -y libopenal1
+          sudo apt-get install -y xvfb imagemagick libgl1-mesa-dri libgl1 libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2t64 libopenal1t64 || sudo apt-get install -y libopenal1 xdotool
       - name: Download Prism Launcher
         shell: bash
         run: |
@@ -86,12 +86,15 @@ jobs:
           GAME="$INSTANCE/minecraft"
           APP="$PWD/test-harness/runtime/tools/PrismLauncher.AppImage"
           set +e
-          timeout 180s xvfb-run -a -s "-screen 0 1280x720x24" "$APP" -d "$ROOT" -l mods-testspace-client --offline ModsTestClient > test-harness/runtime/client-launcher.log 2>&1
+          timeout 180s xvfb-run -a -s "-screen 0 1280x720x24" "$APP" -d "$ROOT" --launch=mods-testspace-client --profile=ModsTestClient --offline=ModsTestClient --show-window > test-harness/runtime/client-launcher.log 2>&1
           LAUNCH_EXIT=$?
           export LAUNCH_EXIT
           sleep 3
           if command -v import >/dev/null 2>&1; then
-            import -window root "$GAME/client-smoke-screen.png" 2>/dev/null || true
+            import -window root "test-harness/runtime/client-smoke-screen.png" 2>/dev/null || true
+          fi
+          if command -v xdotool >/dev/null 2>&1; then
+            xdotool search --onlyvisible --name ".*" getwindowname > test-harness/runtime/client-windows.txt 2>/dev/null || true
           fi
           echo "launch_exit=$LAUNCH_EXIT" > test-harness/runtime/client-status.txt
           if [ -f "$GAME/logs/latest.log" ]; then
@@ -131,5 +134,6 @@ jobs:
             test-harness/runtime/client-launcher.log
             test-harness/runtime/client-latest.log
             test-harness/runtime/prism/instances/mods-testspace-client/minecraft/logs/
-            test-harness/runtime/prism/instances/mods-testspace-client/minecraft/client-smoke-screen.png
+            test-harness/runtime/client-smoke-screen.png
+test-harness/runtime/client-windows.txt
           if-no-files-found: warn
