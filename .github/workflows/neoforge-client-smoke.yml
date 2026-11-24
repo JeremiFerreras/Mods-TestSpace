@@ -3,7 +3,7 @@ name: NeoForge client graphical smoke test
 on:
   push:
     branches:
-      - test-harness
+      - main
   workflow_dispatch:
 
 jobs:
