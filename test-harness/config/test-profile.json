@@ -18,5 +18,16 @@
   "client": {
     "launcher": "PrismLauncher",
     "instanceName": "Mods-TestSpace NeoForge 1.21.1"
-  }
+  },
+  "extraDependencies": [
+    {
+      "name": "supermartijn642corelib-1.1.21-neoforge-mc1.21.jar",
+      "url": "https://edge.forgecdn.net/files/7783/425/supermartijn642corelib-1.1.21-neoforge-mc1.21.jar",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "reason": "Formations references com.supermartijn642.core.ClientUtils"
+    }
+  ]
 }
