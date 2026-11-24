@@ -47,6 +47,13 @@ Copy-Mods $BothPath $ServerMods
 Copy-Mods $ClientOnlyPath $ClientMods
 Copy-Mods $BothPath $ClientMods
 
+# Connectivity declara Cupboard como dependencia obligatoria del lado cliente.
+# El jar existe en la colección actual dentro de la carpeta de servidor; se replica
+# en el runtime cliente hasta que la clasificación física de mods se normalice.
+Get-ChildItem -LiteralPath $ServerOnlyPath -Filter "cupboard-*.jar" -File | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $ClientMods $_.Name) -Force
+}
+
 if (-not (Test-Path $Installer)) {
     Write-Host "Descargando NeoForge $($Config.neoforgeVersion)..."
     Invoke-WebRequest -Uri $InstallerUrl -OutFile $Installer
