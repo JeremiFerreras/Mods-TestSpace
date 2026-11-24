@@ -104,6 +104,7 @@ class Probes:
         return result.group(0)
 
     def bridge(self):
+        self.condition("if loaded 5 240 5 if loaded 36 240 36", seconds=45)
         return self.expect(
             "place template yungsbridges:bridge/stone/15_1 5 240 5",
             r"Loaded template .*",
@@ -200,9 +201,9 @@ def main():
     probes.command("scoreboard objectives add testspace_smoke dummy")
     if mode == "server":
         probes.command("forceload add -48 -48 48 48", seconds=50)
-        probes.case("YUNG's Better Mineshafts", probes.mineshaft)
         probes.case("YUNG's Bridges", probes.bridge)
-        probes.command("forceload remove -48 -48 48 48", seconds=50)
+        probes.case("YUNG's Better Mineshafts", probes.mineshaft)
+        probes.command("forceload remove all", seconds=50)
     elif mode == "client":
         probes.prepare_arena()
         probes.case("Iron Chests", probes.iron_chest)
