@@ -29,7 +29,7 @@ jobs:
           cp "03 - AMBOS (cliente y servidor)"/*.jar "$SERVER/mods/"
           INSTALLER="test-harness/runtime/cache/neoforge-$VERSION-installer.jar"
           curl --fail --location --retry 3 "https://maven.neoforged.net/releases/net/neoforged/neoforge/$VERSION/neoforge-$VERSION-installer.jar" -o "$INSTALLER"
-          (cd "$SERVER" && java -jar "../../$INSTALLER" --installServer)
+          (cd "$SERVER" && java -jar "../../../$INSTALLER" --installServer)
           printf '%s\n' '-Xms2G' '-Xmx4G' '-XX:+UseG1GC' '-XX:+ParallelRefProcEnabled' '-XX:MaxGCPauseMillis=200' '-XX:+HeapDumpOnOutOfMemoryError' '-XX:HeapDumpPath=logs' > "$SERVER/user_jvm_args.txt"
           printf 'eula=true\n' > "$SERVER/eula.txt"
           cat > "$SERVER/server.properties" <<'PROPERTIES'
