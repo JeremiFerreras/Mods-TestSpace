@@ -155,6 +155,7 @@ jobs:
           fi
 
           cd "$CLIENT"
+          export ALSOFT_DRIVERS=null
           timeout 240s xvfb-run -a -s '-screen 0 1280x720x24'             gradle --no-daemon --stacktrace --console=plain               -PneoforgeVersion=21.1.265 -PsmokeHost=127.0.0.1 -PsmokePort=25565               runClient > "$RUNTIME/client-console.log" 2>&1 &
           CLIENT_PID=$!
 
@@ -207,15 +208,18 @@ jobs:
             cp "$CLIENT/run/logs/latest.log" "$RUNTIME/client-latest.log"
           fi
 
+          export MODS_TESTSPACE_RUNTIME="$RUNTIME"
+          export MODS_TESTSPACE_CLIENT="$CLIENT"
           python3 - <<'PY'
           import json
+          import os
           import re
           from pathlib import Path
 
-          runtime = Path("test-harness/runtime")
+          runtime = Path(os.environ["MODS_TESTSPACE_RUNTIME"])
           client_log_path = runtime / "client-latest.log"
           if not client_log_path.exists():
-              candidate = Path("test-harness/client-runner/run/logs/latest.log")
+              candidate = Path(os.environ["MODS_TESTSPACE_CLIENT"]) / "run/logs/latest.log"
               if candidate.exists():
                   client_log_path = candidate
           client_log = client_log_path.read_text(errors="replace") if client_log_path.exists() else ""
