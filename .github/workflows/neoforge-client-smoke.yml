@@ -125,10 +125,6 @@ jobs:
               if "client" in dependency.get("sides", []):
                   shutil.copy2(cache / dependency["name"], target / dependency["name"])
           PY
-          # Connectivity requires Cupboard on the client too; the current collection
-          # still stores that dependency under the server-only folder.
-          SERVER_MODS_SOURCE=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["folders"]["serverOnly"])')
-          cp "$SERVER_MODS_SOURCE"/cupboard-*.jar "$CLIENT/run/mods/"
           printf '%s\n' "Staged client mods:" 
           find "$CLIENT/run/mods" -maxdepth 1 -type f -name '*.jar' -printf '  %f\n' | sort
 

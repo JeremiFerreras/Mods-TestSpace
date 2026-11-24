@@ -7,10 +7,10 @@ Lugar de prueba de mods tanto cliente gráfico como servidor dedicado para Minec
 Los JAR están en la raíz del repositorio, organizados por lado:
 
 - `Mods Cliente solo + con librerias`: 8 mods cliente.
-- `Mods de SERVER, Con librerias`: 25 mods de servidor.
-- `Mods Server + Cliente (con librerias)`: 81 mods comunes.
+- `Mods de SERVER, Con librerias`: 24 mods de servidor.
+- `Mods Server + Cliente (con librerias)`: 83 mods comunes.
 
-Total de la colección: 114 JAR. C2ME fue retirado por riesgo de compatibilidad futura.
+Total de la colección: 115 JAR. C2ME fue retirado por riesgo de compatibilidad futura.
 
 No quedan JAR sueltos en la raíz.
 

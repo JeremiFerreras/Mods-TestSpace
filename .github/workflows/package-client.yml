@@ -1,0 +1,52 @@
+name: Package NeoForge client
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/package-client.yml'
+  workflow_dispatch:
+jobs:
+  client-zip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build client ZIP
+        run: |
+          python3 - <<'PY'
+          import fnmatch
+          import json
+          import subprocess
+          import zipfile
+          from pathlib import Path
+
+          profile = json.loads(Path("test-harness/config/test-profile.json").read_text())
+          mods = Path("client-pack/mods")
+          mods.mkdir(parents=True)
+          jars = {}
+          for side in ("clientOnly", "both"):
+              for jar in sorted(Path(profile["folders"][side]).glob("*.jar")):
+                  if any(fnmatch.fnmatchcase(jar.name, pattern) for pattern in profile["clientExcludedMods"]):
+                      print(f"Excluded by client profile: {jar.name}")
+                      continue
+                  if jar.name in jars:
+                      raise ValueError(f"Duplicate JAR: {jar.name}")
+                  jars[jar.name] = jar
+          for dep in profile["extraDependencies"]:
+              if "client" not in dep["sides"]:
+                  continue
+              if dep["name"] in jars:
+                  raise ValueError(f"Duplicate dependency: {dep['name']}")
+              target = mods / dep["name"]
+              subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", str(target), dep["url"]], check=True)
+              jars[target.name] = target
+          with zipfile.ZipFile("Mods-TestSpace-NeoForge-1.21.1-Cliente.zip", "w") as archive:
+              for name, jar in sorted(jars.items()):
+                  archive.write(jar, f"mods/{name}")
+          print(f"Packaged {len(jars)} JARs")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mods-TestSpace-NeoForge-1.21.1-Cliente
+          path: Mods-TestSpace-NeoForge-1.21.1-Cliente.zip
+          if-no-files-found: error

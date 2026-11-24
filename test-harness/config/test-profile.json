@@ -33,15 +33,6 @@
         "server"
       ],
       "reason": "Formations references com.supermartijn642.core.ClientUtils"
-    },
-    {
-      "name": "resourcefullib-neoforge-1.21-3.0.12.jar",
-      "url": "https://edge.forgecdn.net/files/5973/188/resourcefullib-neoforge-1.21-3.0.12.jar",
-      "sides": [
-        "client",
-        "server"
-      ],
-      "reason": "Variants&Ventures requires Resourceful Lib 3.0.12 or newer"
     }
   ]
 }
