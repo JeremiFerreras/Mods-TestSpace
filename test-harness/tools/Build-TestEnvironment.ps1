@@ -54,6 +54,22 @@ Get-ChildItem -LiteralPath $ServerOnlyPath -Filter "cupboard-*.jar" -File | ForE
     Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $ClientMods $_.Name) -Force
 }
 
+$DependencyCache = Join-Path $CacheRoot "dependencies"
+New-Item -ItemType Directory -Force -Path $DependencyCache | Out-Null
+foreach ($Dependency in @($Config.extraDependencies)) {
+    $DependencyFile = Join-Path $DependencyCache $Dependency.name
+    if (-not (Test-Path $DependencyFile)) {
+        Write-Host "Descargando dependencia adicional $($Dependency.name)..."
+        Invoke-WebRequest -Uri $Dependency.url -OutFile $DependencyFile
+    }
+    if ($Dependency.sides -contains "server") {
+        Copy-Item -LiteralPath $DependencyFile -Destination (Join-Path $ServerMods $Dependency.name) -Force
+    }
+    if ($Dependency.sides -contains "client") {
+        Copy-Item -LiteralPath $DependencyFile -Destination (Join-Path $ClientMods $Dependency.name) -Force
+    }
+}
+
 if (-not (Test-Path $Installer)) {
     Write-Host "Descargando NeoForge $($Config.neoforgeVersion)..."
     Invoke-WebRequest -Uri $InstallerUrl -OutFile $Installer
