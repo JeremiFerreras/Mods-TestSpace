@@ -55,6 +55,8 @@ El workflow es `.github/workflows/neoforge-client-smoke.yml`. Los artefactos inc
 
 El reporte también contabiliza duplicados de recetas y errores de EMI como hallazgos no necesariamente fatales. Esto permite detectar problemas visuales o de integración sin ocultarlos detrás de un criterio demasiado permisivo.
 
+Las dependencias descubiertas durante las pruebas se registran en `config/test-profile.json` bajo `extraDependencies`. Actualmente incluye SuperMartijn642's Core Lib para satisfacer el mixin de Formations, y el constructor replica Cupboard al cliente porque Connectivity lo requiere aunque el jar todavía esté almacenado en la carpeta de servidor.
+
 ## Cobertura funcional
 
 La prueba automática valida arranque, conexión, renderizado básico y apertura del inventario. El manifiesto de pruebas está en `tests/manifests/client-smoke.json`; allí se pueden agregar casos para items, bloques, entidades, JEI/EMI, mapas, configuraciones y GUIs.
