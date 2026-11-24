@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb imagemagick libgl1-mesa-dri libgl1-mesa-glx libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2t64
+          sudo apt-get install -y xvfb imagemagick libgl1-mesa-dri libgl1 libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2t64
       - name: Download Prism Launcher
         shell: bash
         run: |
