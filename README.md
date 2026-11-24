@@ -8,7 +8,9 @@ Los JAR están en la raíz del repositorio, organizados por lado:
 
 - `Mods Cliente solo + con librerias`: 8 mods cliente.
 - `Mods de SERVER, Con librerias`: 22 mods de servidor.
-- `Mods Server + Cliente (con librerias)`: 73 mods comunes.
+- `Mods Server + Cliente (con librerias)`: 72 mods comunes.
+
+Total de la colección: 102 JAR. C2ME fue retirado por riesgo de compatibilidad futura.
 
 No quedan JAR sueltos en la raíz.
 
