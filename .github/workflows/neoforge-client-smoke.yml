@@ -63,12 +63,14 @@ jobs:
           cat > "$INSTANCE/instance.cfg" <<'CFG'
           InstanceType=OneSix
           name=Mods-TestSpace Client
+          MCLaunchMethod=LauncherPart
           CFG
           cat > "$INSTANCE/mmc-pack.json" <<'JSON'
           {
             "formatVersion": 1,
             "components": [
               {"uid": "net.minecraft", "version": "1.21.1", "important": true},
+              {"uid": "org.lwjgl3", "version": "3.3.3"},
               {"uid": "net.neoforged", "version": "21.1.265"}
             ]
           }
