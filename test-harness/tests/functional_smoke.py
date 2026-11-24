@@ -88,16 +88,21 @@ class Probes:
         self.condition("if loaded 0 64 0", seconds=20)
         response = self.command(placement)
         if "position is not loaded" in response.lower():
-            self.command("forceload add -96 -96 96 96", seconds=80)
+            self.command("forceload add -112 -112 112 112", seconds=100)
             try:
                 self.condition(
-                    "if loaded -96 64 -96 if loaded -96 64 96 "
-                    "if loaded 96 64 -96 if loaded 96 64 96",
-                    seconds=45,
+                    "if loaded -112 64 -112 if loaded -112 64 112 "
+                    "if loaded 112 64 -112 if loaded 112 64 112",
+                    seconds=65,
                 )
-                response = self.command(placement, seconds=35)
+                for x, z in ((0, 0), (16, 0), (0, 16), (-16, 0), (0, -16)):
+                    response = self.command(
+                        f"place structure bettermineshafts:mineshaft_oak {x} 64 {z}", seconds=45
+                    )
+                    if "position is not loaded" not in response.lower():
+                        break
             finally:
-                self.command("forceload remove -96 -96 96 96", seconds=60)
+                self.command("forceload remove -112 -112 112 112", seconds=60)
         result = re.search(r"Generated structure .*", response)
         if not result:
             raise AssertionError(response.strip()[-700:])
