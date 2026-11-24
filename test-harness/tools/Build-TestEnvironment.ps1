@@ -23,11 +23,22 @@ function Write-Utf8File([string]$Path, [string]$Content) {
     Set-Content -Path $Path -Value $Content -Encoding utf8
 }
 
-function Copy-Mods([string]$SourceFolder, [string]$DestinationFolder) {
+function Copy-Mods([string]$SourceFolder, [string]$DestinationFolder, [string[]]$ExcludePatterns = @()) {
     if (-not (Test-Path $SourceFolder)) {
         throw "No existe la carpeta de mods: $SourceFolder"
     }
     Get-ChildItem -LiteralPath $SourceFolder -Filter "*.jar" -File | ForEach-Object {
+        $Excluded = $false
+        foreach ($Pattern in $ExcludePatterns) {
+            if ($_.Name -like $Pattern) {
+                $Excluded = $true
+                break
+            }
+        }
+        if ($Excluded) {
+            Write-Host "Excluido del runtime cliente: $($_.Name)"
+            return
+        }
         Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $DestinationFolder $_.Name) -Force
     }
 }
@@ -45,7 +56,7 @@ $BothPath = Join-Path $RepoRoot $Config.folders.both
 Copy-Mods $ServerOnlyPath $ServerMods
 Copy-Mods $BothPath $ServerMods
 Copy-Mods $ClientOnlyPath $ClientMods
-Copy-Mods $BothPath $ClientMods
+Copy-Mods $BothPath $ClientMods @($Config.clientExcludedMods)
 
 # Connectivity declara Cupboard como dependencia obligatoria del lado cliente.
 # El jar existe en la colección actual dentro de la carpeta de servidor; se replica
