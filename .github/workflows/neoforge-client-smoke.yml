@@ -71,8 +71,23 @@ jobs:
           set -euo pipefail
           CLIENT="$PWD/test-harness/client-runner"
           mkdir -p "$CLIENT/run/mods" "$CLIENT/run/screenshots" "$PWD/test-harness/runtime"
-          cp "01 - CLIENTE (solo cliente)"/*.jar "$CLIENT/run/mods/"
-          cp "03 - AMBOS (cliente y servidor)"/*.jar "$CLIENT/run/mods/"
+          python3 - <<'PY'
+          import fnmatch
+          import json
+          import shutil
+          from pathlib import Path
+
+          profile = json.loads(Path("test-harness/config/test-profile.json").read_text())
+          destination = Path("test-harness/client-runner/run/mods")
+          excluded = profile.get("clientExcludedMods", [])
+          for folder_key in ("clientOnly", "both"):
+              source = Path(profile["folders"][folder_key])
+              for mod in sorted(source.glob("*.jar")):
+                  if any(fnmatch.fnmatch(mod.name, pattern) for pattern in excluded):
+                      print(f"Excluded from client runtime: {mod.name}")
+                      continue
+                  shutil.copy2(mod, destination / mod.name)
+          PY
           EXTRA_NAME=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["extraDependencies"][0]["name"])')
           cp "$PWD/test-harness/runtime/cache/$EXTRA_NAME" "$CLIENT/run/mods/"
           # Connectivity requires Cupboard on the client too; the current collection
