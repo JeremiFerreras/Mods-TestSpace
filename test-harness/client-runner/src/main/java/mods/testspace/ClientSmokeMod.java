@@ -3,7 +3,6 @@ package mods.testspace;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;
-import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.neoforged.fml.common.Mod;
@@ -28,7 +27,7 @@ public final class ClientSmokeMod {
             tickObserved = true;
             LOGGER.info("[testspace] client tick active; initial screen={}", client.screen);
         }
-        if (connectionRequested || client.level != null || !(client.screen instanceof TitleScreen)) {
+        if (connectionRequested || client.level != null || client.screen == null || client.screen instanceof ConnectScreen) {
             return;
         }
 
