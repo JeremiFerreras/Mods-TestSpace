@@ -55,17 +55,17 @@ El workflow es `.github/workflows/neoforge-client-smoke.yml`. Los artefactos inc
 
 El reporte también contabiliza duplicados de recetas y errores de EMI como hallazgos no necesariamente fatales. Esto permite detectar problemas visuales o de integración sin ocultarlos detrás de un criterio demasiado permisivo.
 
-Las dependencias descubiertas durante las pruebas se registran en `config/test-profile.json` bajo `extraDependencies`. Actualmente incluye SuperMartijn642's Core Lib para satisfacer el mixin de Formations, y el constructor replica Cupboard al cliente porque Connectivity lo requiere aunque el jar todavía esté almacenado en la carpeta de servidor.
+Las dependencias descubiertas durante las pruebas se registran en `config/test-profile.json` bajo `extraDependencies`. Actualmente incluye SuperMartijn642's Core Lib para satisfacer el mixin de Formations, y Resourceful Lib para Variants&Ventures. El constructor replica Cupboard al cliente porque Connectivity lo requiere aunque el JAR todavía esté almacenado en la carpeta de servidor.
 
-## Auditoria de carpetas
+## Auditoría de carpetas
 
-En la última auditoría de la rama `test-harness` se encontraron 96 JAR clasificados y ningún JAR fuera de las tres carpetas de lado:
+La auditoría actual de `main` contiene 102 JAR, sin C2ME y sin JAR fuera de las tres carpetas de lado:
 
-- `Mods Cliente solo + con librerias`: 17 mods.
-- `Mods de SERVER, Con librerias`: 20 mods.
-- `Mods Server + Cliente (con librerias)`: 59 mods.
+- `Mods Cliente solo + con librerias`: 8 mods.
+- `Mods de SERVER, Con librerias`: 22 mods.
+- `Mods Server + Cliente (con librerias)`: 72 mods.
 
-Rhenium permanece como servidor-only y ThreadTweak como mod común. Formations y sus addons se conservan en la colección común para el servidor, pero se excluyen del staging del cliente porque su metadata actual declara el cliente como no soportado.
+C2ME fue retirado por riesgos de compatibilidad futura. Rhenium permanece como servidor-only y ThreadTweak como mod común. Formations y sus addons se conservan en la colección común para el servidor, pero se excluyen del staging del cliente porque su metadata actual declara el cliente como no soportado.
 
 ## Cobertura funcional
 
@@ -82,7 +82,6 @@ Si el cliente no llega a conectarse, el workflow falla y conserva `client-consol
 - fallo de renderizado o assets;
 - servidor no listo;
 - cliente arrancado pero sin conexión.
-
 
 ## Fuente de mods
 
