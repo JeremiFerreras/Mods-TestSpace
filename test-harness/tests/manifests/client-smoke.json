@@ -1,15 +1,24 @@
 {
   "name": "client-smoke",
-  "description": "Lista inicial de comprobaciones graficas y de interaccion.",
-  "checks": [
-    "El menu principal abre sin crash.",
-    "El mundo de prueba carga sin errores de renderizado.",
+  "description": "Prueba grafica automatizable y checklist manual para Minecraft 1.21.1 + NeoForge.",
+  "automatedChecks": [
+    "El proceso arranca como cliente NeoForge.",
+    "El log confirma inicializacion de ventana/OpenGL o menu.",
+    "No hay crashes, OutOfMemoryError, NoClassDefFoundError ni NoSuchMethodError.",
+    "No hay errores GLFW/OpenGL ni fallos de renderer.",
+    "No hay fallos de texturas, modelos o missingno.",
+    "No hay fallos criticos de Mixins."
+  ],
+  "manualChecks": [
+    "El menu principal se ve completo, sin pantalla negra ni elementos superpuestos.",
+    "El mundo de prueba carga sin texturas moradas, modelos invisibles o parpadeos.",
     "El inventario abre y permite mover objetos.",
-    "JEI muestra recetas.",
+    "JEI muestra busqueda y recetas.",
     "Xaero Minimap y Xaero World Map abren.",
     "Las pantallas de configuracion de mods abren.",
-    "No hay texturas moradas, entidades invisibles ni HUD duplicado.",
+    "Se prueban al menos un bloque, un item, una entidad y una funcion de cada mod que agregue contenido.",
     "El cliente puede conectarse al servidor de prueba."
   ],
+  "runner": "Run-ClientSmokeTests.ps1",
   "manual": true
 }
