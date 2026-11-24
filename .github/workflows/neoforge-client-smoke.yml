@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y xvfb imagemagick xdotool libgl1 libgl1-mesa-dri libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2t64 libopenal1
+          sudo apt-get install -y xvfb imagemagick xdotool x11-utils libgl1 libgl1-mesa-dri libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2t64 libopenal1
 
       - name: Prepare dedicated NeoForge server
         shell: bash
@@ -203,6 +203,8 @@ jobs:
           printf 'say CLIENT_SMOKE_JOINED\n' >&3
           sleep 8
 
+          # Always keep a root capture; window title matching can vary by Minecraft/GLFW version.
+          import -window root "$RUNTIME/client-root.png" 2>/dev/null || true
           WINDOW_ID=$(xdotool search --onlyvisible --name 'Minecraft' 2>/dev/null | head -n 1 || true)
           if [ -n "$WINDOW_ID" ]; then
             xdotool windowactivate "$WINDOW_ID" 2>/dev/null || true
