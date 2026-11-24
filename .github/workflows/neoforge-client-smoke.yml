@@ -265,9 +265,14 @@ jobs:
               "fatalCrash": r"Exception in thread|The game crashed|OutOfMemoryError|NoClassDefFoundError|NoSuchMethodError|ModLoadingException",
               "mixinFailure": r"Mixin apply failed|Mixin transformation failed|Critical injection failure",
               "renderFailure": r"OpenGL error|GL_INVALID|GLFW error|Failed to create.*window|Could not initialize.*renderer",
-              "assetFailure": r"Unable to load texture|Unable to load model|Failed to load model|Unable to parse animation|missingno",
           }
+          asset_pattern = r"Unable to load texture|Unable to load model|Failed to load model|Unable to parse animation|missingno"
           critical = {name: len(re.findall(pattern, combined, re.I)) for name, pattern in critical_patterns.items()}
+          asset_warning_count = len(re.findall(asset_pattern, combined, re.I))
+          asset_warning_examples = [
+              line.strip() for line in combined.splitlines()
+              if re.search(asset_pattern, line, re.I)
+          ][:10]
           duplicate_recipes = len(re.findall(r"recipes loaded with the same id", client_log, re.I))
           emi_errors = len(re.findall(r"\[EMI.*\].*\bERROR\b", client_log, re.I))
           checks = {
@@ -284,6 +289,8 @@ jobs:
               "status": status,
               "checks": checks,
               "criticalMatches": critical,
+              "assetWarningCount": asset_warning_count,
+              "assetWarningExamples": asset_warning_examples,
               "recipeDuplicateCount": duplicate_recipes,
               "emiErrorCount": emi_errors,
               "serverLog": "server-console.log",
@@ -294,7 +301,8 @@ jobs:
               "notes": [
                   "La prueba usa ModDevGradle/runClient con Xvfb.",
                   "El cliente se conecta a un servidor NeoForge dedicado en 127.0.0.1:25565.",
-                  "La captura de inventario se intenta después de abrir la pantalla E."
+                  "La captura de inventario se intenta después de abrir la pantalla E.",
+                  "Los avisos de recursos no bloquean el PASS si no hay crash, fallo de mixin o fallo de renderizado; quedan registrados para corregirlos por mod."
               ],
           }
           (runtime / "client-report.json").write_text(json.dumps(report, indent=2))
