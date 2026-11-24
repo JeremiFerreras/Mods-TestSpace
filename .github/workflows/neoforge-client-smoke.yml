@@ -3,7 +3,7 @@ name: NeoForge client graphical smoke test
 on:
   push:
     branches:
-      - main
+      - test/dynamic-trees-scalablelux-client
   workflow_dispatch:
 
 jobs:
@@ -71,6 +71,90 @@ jobs:
               if "server" in dependency.get("sides", []):
                   shutil.copy2(destination, target / dependency["name"])
           PY
+          cat > /tmp/Patch.java <<'JAVA'
+          import java.nio.file.*;
+          import java.util.zip.*;
+          import jdk.internal.org.objectweb.asm.*;
+          import jdk.internal.org.objectweb.asm.tree.*;
+          
+          class Patch implements Opcodes {
+              static final String soil = "com/dtteam/dynamictrees/block/soil/SoilBlock";
+              static final String helper = soil + "ClientColors";
+              static final String client = "com/dtteam/dynamictrees/event/handler/ClientModEventHandler";
+          
+              static ClassNode read(ZipFile jar, String name) throws Exception {
+                  var node = new ClassNode();
+                  try (var input = jar.getInputStream(jar.getEntry(name + ".class"))) {
+                      new ClassReader(input).accept(node, 0);
+                  }
+                  return node;
+              }
+          
+              static byte[] write(ClassNode node) {
+                  var writer = new ClassWriter(0);
+                  node.accept(writer);
+                  return writer.toByteArray();
+              }
+          
+              public static void main(String[] args) throws Exception {
+                  try (var jar = new ZipFile(args[0])) {
+                      var soilClass = read(jar, soil);
+                      var clientClass = read(jar, client);
+                      var color = soilClass.methods.stream().filter(method ->
+                          method.name.equals("colorMultiplier") &&
+                          method.desc.startsWith("(Lnet/minecraft/client/color/block/BlockColors;")
+                      ).reduce((first, second) -> { throw new IllegalStateException("Ambiguous color method"); }).orElseThrow();
+                      String original = color.desc;
+                      String moved = "(L" + soil + ";" + original.substring(1);
+                      int redirects = 0;
+                      for (var method : clientClass.methods) {
+                          for (var instruction : method.instructions) {
+                              if (instruction instanceof MethodInsnNode call && call.owner.equals(soil)
+                                  && call.name.equals(color.name) && call.desc.equals(original)) {
+                                  call.owner = helper;
+                                  call.desc = moved;
+                                  call.setOpcode(INVOKESTATIC);
+                                  redirects++;
+                              }
+                          }
+                      }
+                      if (redirects != 1 || jar.getEntry(helper + ".class") != null)
+                          throw new IllegalStateException("Unexpected Dynamic Trees build");
+          
+                      // The receiver stays in local slot zero when it becomes the first static argument.
+                      soilClass.methods.remove(color);
+                      color.access |= ACC_STATIC;
+                      color.desc = moved;
+                      var colors = new ClassNode();
+                      colors.version = soilClass.version;
+                      colors.name = helper;
+                      colors.superName = "java/lang/Object";
+                      colors.access = ACC_PUBLIC | ACC_FINAL | ACC_SUPER;
+                      colors.methods.add(color);
+          
+                      try (var out = new ZipOutputStream(Files.newOutputStream(Path.of(args[1])))) {
+                          var entries = jar.entries();
+                          while (entries.hasMoreElements()) {
+                              var entry = entries.nextElement();
+                              var name = entry.getName();
+                              out.putNextEntry(new ZipEntry(name));
+                              if (name.equals(soil + ".class")) out.write(write(soilClass));
+                              else if (name.equals(client + ".class")) out.write(write(clientClass));
+                              else try (var input = jar.getInputStream(entry)) { input.transferTo(out); }
+                              out.closeEntry();
+                          }
+                          out.putNextEntry(new ZipEntry(helper + ".class"));
+                          out.write(write(colors));
+                          out.closeEntry();
+                      }
+                  }
+              }
+          }
+          JAVA
+          DT="$SERVER/mods/dynamictrees-neoforge-1.21.1-1.7.2.jar"
+          printf '%s  %s\n' ef94737b99e68a0b489b56f901fcc71a3ac8e7a16e3a22ac8413c5f66df566f0 "$DT" | sha256sum -c
+          java --add-exports java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED --add-exports java.base/jdk.internal.org.objectweb.asm.tree=ALL-UNNAMED /tmp/Patch.java "$DT" "$DT.patched"
+          mv "$DT.patched" "$DT"
           INSTALLER="$PWD/test-harness/runtime/cache/neoforge-$VERSION-installer.jar"
           curl --fail --location --retry 3 "https://maven.neoforged.net/releases/net/neoforged/neoforge/$VERSION/neoforge-$VERSION-installer.jar" -o "$INSTALLER"
           (cd "$SERVER" && java -jar "$INSTALLER" --installServer)
@@ -124,6 +208,32 @@ jobs:
           for dependency in profile.get("extraDependencies", []):
               if "client" in dependency.get("sides", []):
                   shutil.copy2(cache / dependency["name"], target / dependency["name"])
+          PY
+          DT="$CLIENT/run/mods/dynamictrees-neoforge-1.21.1-1.7.2.jar"
+          printf '%s  %s\n' ef94737b99e68a0b489b56f901fcc71a3ac8e7a16e3a22ac8413c5f66df566f0 "$DT" | sha256sum -c
+          java --add-exports java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED --add-exports java.base/jdk.internal.org.objectweb.asm.tree=ALL-UNNAMED /tmp/Patch.java "$DT" "$DT.patched"
+          mv "$DT.patched" "$DT"
+          python3 - <<'PY'
+          from pathlib import Path
+          (probe,) = Path("test-harness/client-runner").rglob("FunctionalClientProbes.java")
+          src = probe.read_text()
+          marker = "        try {\n            if (Files.exists(REQUEST))"
+          assert src.count(marker) == 1
+          src = src.replace("    private static int age;", "    private static int age;\n    private static boolean tintChecked;")
+          src = src.replace(marker, """        try {
+                      if (!tintChecked) {
+                          var id = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("dynamictrees", "rooty_grass_block");
+                          var block = BuiltInRegistries.BLOCK.get(id);
+                          if (block == net.minecraft.world.level.block.Blocks.AIR) throw new IllegalStateException("Dynamic Trees soil missing");
+                          var state = block.defaultBlockState();
+                          var pos = client.player.blockPosition();
+                          int grass = client.getBlockColors().getColor(state, client.level, pos, 0);
+                          int roots = client.getBlockColors().getColor(state, client.level, pos, 1);
+                          LOGGER.info("[testspace] dynamic trees tint checked {} {}", grass, roots);
+                          tintChecked = true;
+                      }
+                      if (Files.exists(REQUEST))""")
+          probe.write_text(src)
           PY
           printf '%s\n' "Staged client mods:" 
           find "$CLIENT/run/mods" -maxdepth 1 -type f -name '*.jar' -printf '  %f\n' | sort
@@ -209,7 +319,7 @@ jobs:
               client_joined=1
               break
             fi
-            if grep -Eiq 'The game crashed|OutOfMemoryError|NoClassDefFoundError|NoSuchMethodError|Mixin apply failed|Critical injection failure|Failed to create.*window|Could not initialize.*renderer' "$RUNTIME/client-console.log" "$CLIENT/run/logs/latest.log" 2>/dev/null; then
+            if grep -Eiq 'The game crashed|OutOfMemoryError|NoClassDefFoundError|NoSuchMethodError|IllegalAccessError|VerifyError|Mixin apply failed|Critical injection failure|Failed to create.*window|Could not initialize.*renderer' "$RUNTIME/client-console.log" "$CLIENT/run/logs/latest.log" 2>/dev/null; then
               echo 'Critical client startup/rendering error'
               tail -n 300 "$RUNTIME/client-console.log"
               [ -f "$CLIENT/run/logs/latest.log" ] && tail -n 300 "$CLIENT/run/logs/latest.log"
@@ -240,7 +350,7 @@ jobs:
               world_ready=1
               break
             fi
-            if grep -Eiq 'The game crashed|OutOfMemoryError|NoClassDefFoundError|NoSuchMethodError|Mixin apply failed|Critical injection failure|Failed to create.*window|Could not initialize.*renderer' "$RUNTIME/client-console.log" "$CLIENT/run/logs/latest.log" 2>/dev/null; then
+            if grep -Eiq 'The game crashed|OutOfMemoryError|NoClassDefFoundError|NoSuchMethodError|IllegalAccessError|VerifyError|Mixin apply failed|Critical injection failure|Failed to create.*window|Could not initialize.*renderer' "$RUNTIME/client-console.log" "$CLIENT/run/logs/latest.log" 2>/dev/null; then
               echo 'Critical client startup/rendering error while waiting for world readiness'
               tail -n 300 "$RUNTIME/client-console.log"
               [ -f "$CLIENT/run/logs/latest.log" ] && tail -n 300 "$CLIENT/run/logs/latest.log"
@@ -256,6 +366,7 @@ jobs:
           fi
           sleep 3
 
+          grep -Fq '[testspace] dynamic trees tint checked' "$CLIENT/run/logs/latest.log"
           functional_result=0
           python3 "$CLIENT/../tests/functional_smoke.py" client "$RUNTIME/server-console.log" \
             "$RUNTIME/functional-client.json" "$CLIENT/run" || functional_result=$?
@@ -299,7 +410,7 @@ jobs:
           combined = client_log + "\n" + server_log
 
           critical_patterns = {
-              "fatalCrash": r"Exception in thread|The game crashed|OutOfMemoryError|NoClassDefFoundError|NoSuchMethodError|ModLoadingException",
+              "fatalCrash": r"Exception in thread|The game crashed|OutOfMemoryError|NoClassDefFoundError|NoSuchMethodError|IllegalAccessError|VerifyError|ModLoadingException",
               "mixinFailure": r"Mixin apply failed|Mixin transformation failed|Critical injection failure",
               "renderFailure": r"OpenGL error|GL_INVALID|GLFW error|Failed to create.*window|Could not initialize.*renderer",
           }
