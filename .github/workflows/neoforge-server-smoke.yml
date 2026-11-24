@@ -27,6 +27,11 @@ jobs:
           mkdir -p "$SERVER/mods" "$SERVER/logs" "test-harness/runtime/cache"
           cp "02 - SERVIDOR (solo servidor)"/*.jar "$SERVER/mods/"
           cp "03 - AMBOS (cliente y servidor)"/*.jar "$SERVER/mods/"
+          EXTRA_NAME=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["extraDependencies"][0]["name"])')
+          EXTRA_URL=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["extraDependencies"][0]["url"])')
+          EXTRA_PATH="$PWD/test-harness/runtime/cache/$EXTRA_NAME"
+          curl --fail --location --retry 3 "$EXTRA_URL" -o "$EXTRA_PATH"
+          cp "$EXTRA_PATH" "$SERVER/mods/"
           INSTALLER="test-harness/runtime/cache/neoforge-$VERSION-installer.jar"
           curl --fail --location --retry 3 "https://maven.neoforged.net/releases/net/neoforged/neoforge/$VERSION/neoforge-$VERSION-installer.jar" -o "$INSTALLER"
           (cd "$SERVER" && java -jar "../../../$INSTALLER" --installServer)
