@@ -7,10 +7,10 @@ Lugar de prueba de mods tanto cliente gráfico como servidor dedicado para Minec
 Los JAR están en la raíz del repositorio, organizados por lado:
 
 - `Mods Cliente solo + con librerias`: 8 mods cliente.
-- `Mods de SERVER, Con librerias`: 22 mods de servidor.
-- `Mods Server + Cliente (con librerias)`: 72 mods comunes.
+- `Mods de SERVER, Con librerias`: 23 mods de servidor.
+- `Mods Server + Cliente (con librerias)`: 76 mods comunes.
 
-Total de la colección: 102 JAR. C2ME fue retirado por riesgo de compatibilidad futura.
+Total de la colección: 107 JAR. C2ME fue retirado por riesgo de compatibilidad futura.
 
 No quedan JAR sueltos en la raíz.
 
@@ -20,6 +20,7 @@ El armazón está en `test-harness/`. Sus workflows sincronizan estas tres carpe
 
 - servidor NeoForge con heap máximo de 4 GB;
 - cliente gráfico NeoForge;
-- prueba simple de conexión, carga de mundo, OpenGL, inventario y capturas.
+- prueba simple de conexión, carga de mundo, OpenGL, inventario y capturas;
+- prueba separada de generación/carga de chunks con Chunky y medición de TPS.
 
-Los avisos de assets se conservan en el informe; los fallos críticos de carga, mixins o renderizado hacen fallar la prueba.
+Los avisos de assets y los mensajes importantes del servidor se conservan en los informes; los fallos críticos de carga, mixins, memoria o renderizado hacen fallar la prueba.
