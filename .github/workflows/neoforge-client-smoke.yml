@@ -1,0 +1,341 @@
+name: NeoForge client graphical smoke test
+
+on:
+  push:
+    branches:
+      - test-harness
+  workflow_dispatch:
+
+jobs:
+  client-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sync mod folders from main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main --depth=1
+          git checkout origin/main -- \
+            "Mods Cliente solo + con librerias" \
+            "Mods de SERVER, Con librerias" \
+            "Mods Server + Cliente (con librerias)"
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.12'
+
+      - name: Install graphical runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y xvfb imagemagick xdotool x11-utils libgl1 libgl1-mesa-dri libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2t64 libopenal1
+
+      - name: Prepare dedicated NeoForge server
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["neoforgeVersion"])')
+          SERVER="$PWD/test-harness/runtime/server"
+          mkdir -p "$SERVER/mods" "$SERVER/logs" "$PWD/test-harness/runtime/cache"
+          SERVER_MODS_SOURCE=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["folders"]["serverOnly"])')
+          BOTH_MODS_SOURCE=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["folders"]["both"])')
+          cp "$SERVER_MODS_SOURCE"/*.jar "$SERVER/mods/"
+          cp "$BOTH_MODS_SOURCE"/*.jar "$SERVER/mods/"
+          EXTRA_NAME=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["extraDependencies"][0]["name"])')
+          EXTRA_URL=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["extraDependencies"][0]["url"])')
+          EXTRA_PATH="$PWD/test-harness/runtime/cache/$EXTRA_NAME"
+          curl --fail --location --retry 3 "$EXTRA_URL" -o "$EXTRA_PATH"
+          cp "$EXTRA_PATH" "$SERVER/mods/"
+          INSTALLER="$PWD/test-harness/runtime/cache/neoforge-$VERSION-installer.jar"
+          curl --fail --location --retry 3 "https://maven.neoforged.net/releases/net/neoforged/neoforge/$VERSION/neoforge-$VERSION-installer.jar" -o "$INSTALLER"
+          (cd "$SERVER" && java -jar "$INSTALLER" --installServer)
+          printf '%s\n' '-Xms2G' '-Xmx4G' '-XX:+UseG1GC' '-XX:+ParallelRefProcEnabled' '-XX:MaxGCPauseMillis=200' '-XX:+HeapDumpOnOutOfMemoryError' '-XX:HeapDumpPath=logs' > "$SERVER/user_jvm_args.txt"
+          printf 'eula=true\n' > "$SERVER/eula.txt"
+          cat > "$SERVER/server.properties" <<'PROPERTIES'
+          motd=Mods-TestSpace client smoke server
+          gamemode=creative
+          difficulty=normal
+          level-name=test-world
+          view-distance=8
+          simulation-distance=8
+          max-players=8
+          online-mode=false
+          enable-command-block=true
+          sync-chunk-writes=false
+          PROPERTIES
+          test -f "$SERVER/run.sh"
+
+      - name: Stage direct Gradle client run
+        shell: bash
+        run: |
+          set -euo pipefail
+          CLIENT="$PWD/test-harness/client-runner"
+          mkdir -p "$CLIENT/run/mods" "$CLIENT/run/screenshots" "$PWD/test-harness/runtime"
+          python3 - <<'PY'
+          import fnmatch
+          import json
+          import shutil
+          from pathlib import Path
+
+          profile = json.loads(Path("test-harness/config/test-profile.json").read_text())
+          destination = Path("test-harness/client-runner/run/mods")
+          excluded = profile.get("clientExcludedMods", [])
+          for folder_key in ("clientOnly", "both"):
+              source = Path(profile["folders"][folder_key])
+              for mod in sorted(source.glob("*.jar")):
+                  if any(fnmatch.fnmatch(mod.name, pattern) for pattern in excluded):
+                      print(f"Excluded from client runtime: {mod.name}")
+                      continue
+                  shutil.copy2(mod, destination / mod.name)
+          PY
+          EXTRA_NAME=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["extraDependencies"][0]["name"])')
+          cp "$PWD/test-harness/runtime/cache/$EXTRA_NAME" "$CLIENT/run/mods/"
+          # Connectivity requires Cupboard on the client too; the current collection
+          # still stores that dependency under the server-only folder.
+          SERVER_MODS_SOURCE=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["folders"]["serverOnly"])')
+          cp "$SERVER_MODS_SOURCE"/cupboard-*.jar "$CLIENT/run/mods/"
+          printf '%s\n' "Staged client mods:" 
+          find "$CLIENT/run/mods" -maxdepth 1 -type f -name '*.jar' -printf '  %f\n' | sort
+
+      - name: Launch dedicated server and graphical client
+        shell: bash
+        run: |
+          set -uo pipefail
+          SERVER="$PWD/test-harness/runtime/server"
+          CLIENT="$PWD/test-harness/client-runner"
+          RUNTIME="$PWD/test-harness/runtime"
+          SERVER_PID=""
+          CLIENT_PID=""
+          XVFB_PID=""
+          exec 3>/dev/null
+
+          cleanup() {
+            set +e
+            if [ -n "$CLIENT_PID" ] && kill -0 "$CLIENT_PID" 2>/dev/null; then
+              kill "$CLIENT_PID" 2>/dev/null || true
+              sleep 2
+              kill -KILL "$CLIENT_PID" 2>/dev/null || true
+            fi
+            if [ -n "$SERVER_PID" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
+              printf 'stop\n' >&3 2>/dev/null || true
+              sleep 3
+              kill "$SERVER_PID" 2>/dev/null || true
+            fi
+            if [ -n "$XVFB_PID" ] && kill -0 "$XVFB_PID" 2>/dev/null; then
+              kill "$XVFB_PID" 2>/dev/null || true
+            fi
+            exec 3>&- 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          cd "$SERVER"
+          rm -f server.in
+          mkfifo server.in
+          ./run.sh nogui < server.in > "$RUNTIME/server-console.log" 2>&1 &
+          SERVER_PID=$!
+          exec 3>server.in
+
+          server_ready=0
+          for i in $(seq 1 180); do
+            if grep -q 'Done (' "$RUNTIME/server-console.log" 2>/dev/null; then
+              server_ready=1
+              break
+            fi
+            if grep -Eiq 'ModLoadingException|Errors during loading|Exception in server tick loop|OutOfMemoryError' "$RUNTIME/server-console.log" logs/debug.log 2>/dev/null; then
+              echo 'Critical server startup error'
+              tail -n 300 "$RUNTIME/server-console.log"
+              exit 1
+            fi
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              echo 'Dedicated server exited before becoming ready'
+              tail -n 300 "$RUNTIME/server-console.log"
+              exit 1
+            fi
+            sleep 1
+          done
+          if [ "$server_ready" -ne 1 ]; then
+            echo 'Dedicated server did not reach Done within 180 seconds'
+            tail -n 300 "$RUNTIME/server-console.log"
+            exit 1
+          fi
+
+          cd "$CLIENT"
+          export DISPLAY=:99
+          export ALSOFT_DRIVERS=null
+          Xvfb "$DISPLAY" -screen 0 1280x720x24 -ac +extension GLX +render -noreset > "$RUNTIME/xvfb.log" 2>&1 &
+          XVFB_PID=$!
+          for i in $(seq 1 30); do
+            xdpyinfo -display "$DISPLAY" >/dev/null 2>&1 && break
+            sleep 1
+          done
+          xdpyinfo -display "$DISPLAY" >/dev/null 2>&1
+          timeout 480s gradle --no-daemon --stacktrace --console=plain             -PneoforgeVersion=21.1.265 -PsmokeHost=127.0.0.1 -PsmokePort=25565             runClient > "$RUNTIME/client-console.log" 2>&1 &
+          CLIENT_PID=$!
+
+          client_joined=0
+          for i in $(seq 1 240); do
+            if grep -Eiq 'joined the game' "$RUNTIME/server-console.log" 2>/dev/null; then
+              client_joined=1
+              break
+            fi
+            if grep -Eiq 'The game crashed|OutOfMemoryError|NoClassDefFoundError|NoSuchMethodError|Mixin apply failed|Critical injection failure|Failed to create.*window|Could not initialize.*renderer' "$RUNTIME/client-console.log" "$CLIENT/run/logs/latest.log" 2>/dev/null; then
+              echo 'Critical client startup/rendering error'
+              tail -n 300 "$RUNTIME/client-console.log"
+              [ -f "$CLIENT/run/logs/latest.log" ] && tail -n 300 "$CLIENT/run/logs/latest.log"
+              exit 1
+            fi
+            if ! kill -0 "$CLIENT_PID" 2>/dev/null; then
+              echo 'Gradle client process exited before the client joined'
+              tail -n 300 "$RUNTIME/client-console.log"
+              exit 1
+            fi
+            sleep 1
+          done
+
+          if [ "$client_joined" -ne 1 ]; then
+            echo 'Client did not join the dedicated server within 240 seconds'
+            tail -n 300 "$RUNTIME/client-console.log"
+            [ -f "$CLIENT/run/logs/latest.log" ] && tail -n 300 "$CLIENT/run/logs/latest.log"
+            exit 1
+          fi
+
+          printf 'give @a minecraft:diamond 1\n' >&3
+          printf 'give @a minecraft:crafting_table 1\n' >&3
+          printf 'say CLIENT_SMOKE_JOINED\n' >&3
+
+          world_ready=0
+          for i in $(seq 1 180); do
+            if grep -Eiq '\[testspace\] client (world ready|player logged in)' "$CLIENT/run/logs/latest.log" 2>/dev/null; then
+              world_ready=1
+              break
+            fi
+            if grep -Eiq 'The game crashed|OutOfMemoryError|NoClassDefFoundError|NoSuchMethodError|Mixin apply failed|Critical injection failure|Failed to create.*window|Could not initialize.*renderer' "$RUNTIME/client-console.log" "$CLIENT/run/logs/latest.log" 2>/dev/null; then
+              echo 'Critical client startup/rendering error while waiting for world readiness'
+              tail -n 300 "$RUNTIME/client-console.log"
+              [ -f "$CLIENT/run/logs/latest.log" ] && tail -n 300 "$CLIENT/run/logs/latest.log"
+              exit 1
+            fi
+            sleep 1
+          done
+          if [ "$world_ready" -ne 1 ]; then
+            echo 'Client joined, but the client world was not ready within 180 seconds'
+            tail -n 300 "$RUNTIME/client-console.log"
+            [ -f "$CLIENT/run/logs/latest.log" ] && tail -n 300 "$CLIENT/run/logs/latest.log"
+            exit 1
+          fi
+          sleep 3
+
+          # Always keep a root capture; window title matching can vary by Minecraft/GLFW version.
+          import -window root "$RUNTIME/client-root.png" 2>/dev/null || true
+          WINDOW_ID=$(xdotool search --onlyvisible --name 'Minecraft' 2>/dev/null | head -n 1 || true)
+          if [ -n "$WINDOW_ID" ]; then
+            xdotool windowactivate "$WINDOW_ID" 2>/dev/null || true
+            import -window "$WINDOW_ID" "$RUNTIME/client-in-world.png" 2>/dev/null || true
+            xdotool key --window "$WINDOW_ID" e 2>/dev/null || true
+            sleep 3
+            import -window "$WINDOW_ID" "$RUNTIME/client-inventory.png" 2>/dev/null || true
+            xdotool key --window "$WINDOW_ID" Escape 2>/dev/null || true
+            xdotool getwindowname "$WINDOW_ID" > "$RUNTIME/client-window-title.txt" 2>/dev/null || true
+          else
+            import -window root "$RUNTIME/client-root.png" 2>/dev/null || true
+          fi
+
+          if [ -f "$CLIENT/run/logs/latest.log" ]; then
+            cp "$CLIENT/run/logs/latest.log" "$RUNTIME/client-latest.log"
+          fi
+
+          export MODS_TESTSPACE_RUNTIME="$RUNTIME"
+          export MODS_TESTSPACE_CLIENT="$CLIENT"
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          runtime = Path(os.environ["MODS_TESTSPACE_RUNTIME"])
+          client_log_path = runtime / "client-latest.log"
+          if not client_log_path.exists():
+              candidate = Path(os.environ["MODS_TESTSPACE_CLIENT"]) / "run/logs/latest.log"
+              if candidate.exists():
+                  client_log_path = candidate
+          client_log = client_log_path.read_text(errors="replace") if client_log_path.exists() else ""
+          server_log = (runtime / "server-console.log").read_text(errors="replace") if (runtime / "server-console.log").exists() else ""
+          combined = client_log + "\n" + server_log
+
+          critical_patterns = {
+              "fatalCrash": r"Exception in thread|The game crashed|OutOfMemoryError|NoClassDefFoundError|NoSuchMethodError|ModLoadingException",
+              "mixinFailure": r"Mixin apply failed|Mixin transformation failed|Critical injection failure",
+              "renderFailure": r"OpenGL error|GL_INVALID|GLFW error|Failed to create.*window|Could not initialize.*renderer",
+          }
+          asset_pattern = r"Unable to load texture|Unable to load model|Failed to load model|Unable to parse animation|missingno"
+          critical = {name: len(re.findall(pattern, combined, re.I)) for name, pattern in critical_patterns.items()}
+          asset_warning_count = len(re.findall(asset_pattern, combined, re.I))
+          asset_warning_examples = [
+              line.strip() for line in combined.splitlines()
+              if re.search(asset_pattern, line, re.I)
+          ][:10]
+          duplicate_recipes = len(re.findall(r"recipes loaded with the same id", client_log, re.I))
+          emi_errors = len(re.findall(r"\[EMI.*\].*\bERROR\b", client_log, re.I))
+          checks = {
+              "serverReachedDone": "Done (" in server_log,
+              "clientLogFound": bool(client_log),
+              "joinedDedicatedServer": bool(re.search(r"joined the game", server_log, re.I)),
+              "clientOpenGLInitialized": bool(re.search(r"OpenGL|GL version|GLFW", client_log, re.I)),
+              "clientWorldReady": bool(re.search(r"\[testspace\] client (world ready|player logged in)", client_log, re.I)),
+              "criticalErrorFree": not any(critical.values()),
+              "screenshotsCaptured": (runtime / "client-in-world.png").exists() or (runtime / "client-root.png").exists(),
+          }
+          status = "PASS" if all(checks.values()) else "FAIL"
+          report = {
+              "status": status,
+              "checks": checks,
+              "criticalMatches": critical,
+              "assetWarningCount": asset_warning_count,
+              "assetWarningExamples": asset_warning_examples,
+              "recipeDuplicateCount": duplicate_recipes,
+              "emiErrorCount": emi_errors,
+              "serverLog": "server-console.log",
+              "clientLog": str(client_log_path),
+              "screenshots": [
+                  str(p.relative_to(runtime)) for p in sorted(runtime.glob("client-*.png"))
+              ],
+              "notes": [
+                  "La prueba usa ModDevGradle/runClient con Xvfb.",
+                  "El cliente se conecta a un servidor NeoForge dedicado en 127.0.0.1:25565.",
+                  "La captura de inventario se intenta después de abrir la pantalla E.",
+                  "Los avisos de recursos no bloquean el PASS si no hay crash, fallo de mixin o fallo de renderizado; quedan registrados para corregirlos por mod."
+              ],
+          }
+          (runtime / "client-report.json").write_text(json.dumps(report, indent=2))
+          print(json.dumps(report, indent=2))
+          if status != "PASS":
+              raise SystemExit(1)
+          PY
+
+      - name: Upload client logs, screenshots, and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neoforge-client-smoke-results
+          path: |
+            test-harness/runtime/client-report.json
+            test-harness/runtime/client-console.log
+            test-harness/runtime/client-latest.log
+            test-harness/runtime/client-*.png
+            test-harness/runtime/client-window-title.txt
+            test-harness/runtime/server-console.log
+            test-harness/runtime/server/logs/
+            test-harness/client-runner/run/logs/
+          if-no-files-found: warn
