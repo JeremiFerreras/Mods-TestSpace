@@ -85,17 +85,22 @@ class Probes:
     def mineshaft(self):
         return self.expect(
             "place structure bettermineshafts:mineshaft_oak 0 64 0",
-            r"Placed structure .*",
+            r"Generated structure .*",
         )
 
     def bridge(self):
         return self.expect(
             "place template yungsbridges:bridge/stone/15_1 5 240 5",
-            r"Placed template .*",
+            r"Loaded template .*",
         )
 
     def iron_chest(self):
-        self.command("setblock 2 241 0 ironchest:iron_chest")
+        self.client("close")
+        self.command(
+            "clear @a",
+            "tp @a 0.5 241 0.5 -90 31",
+            "setblock 2 241 0 ironchest:iron_chest",
+        )
         self.expect("item replace block 2 241 0 container.53 with minecraft:diamond", r"Replaced .*")
         self.condition("if items block 2 241 0 container.53 minecraft:diamond")
         return self.client("chest 2 241 0")
@@ -103,14 +108,14 @@ class Probes:
     def tree(self):
         self.client("close")
         self.command(
-            "tp @a 0.5 241 2.5",
-            "fill 2 241 2 2 244 2 minecraft:oak_log",
-            "fill 1 245 1 3 245 3 minecraft:oak_leaves[persistent=true]",
+            "tp @a 0.5 241 2.5 -90 29",
+            "setblock 2 240 2 minecraft:grass_block",
+            "place feature minecraft:oak 2 241 2",
             "gamemode survival @a",
             "item replace entity @a hotbar.0 with minecraft:diamond_axe",
         )
         self.condition("if block 2 244 2 minecraft:oak_log")
-        self.client("chop 2 241 2")
+        self.client("chop 2 241 2", seconds=26)
         self.condition("unless block 2 244 2 minecraft:oak_log")
         return "An axe used on the bottom log also removed the untouched upper log."
 
@@ -152,12 +157,12 @@ def main():
     probes = Probes(Path(server_log), Path(client_run[0]) if client_run else None)
     probes.command("scoreboard objectives add testspace_smoke dummy")
     if mode == "server":
-        probes.command("forceload add -48 -48 48 48")
+        probes.command("forceload add -48 -48 48 48", seconds=50)
         probes.case("YUNG's Better Mineshafts", probes.mineshaft)
         probes.case("YUNG's Bridges", probes.bridge)
-        probes.command("forceload remove -48 -48 48 48")
+        probes.command("forceload remove -48 -48 48 48", seconds=50)
     elif mode == "client":
-        probes.command("forceload add 0 0")
+        probes.command("forceload add 0 0", seconds=45)
         probes.condition("if loaded 0 240 0")
         probes.command("fill -4 240 -4 6 240 6 minecraft:stone", "tp @a 0.5 241 0.5")
         probes.case("Iron Chests", probes.iron_chest)

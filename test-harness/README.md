@@ -79,6 +79,10 @@ El workflow `.github/workflows/neoforge-chunk-load-smoke.yml` ejecuta una prueba
 
 El radio predeterminado es de 128 bloques y se puede cambiar al lanzar el workflow manualmente. La prueba no pretende sustituir una generación masiva: sirve para detectar si la carga/generación normal de chunks provoca caídas de TPS, errores de mods o consumo excesivo de memoria.
 
+## Pruebas funcionales cortas
+
+Los workflows de servidor y cliente ejecutan `tests/functional_smoke.py` en mundos temporales. El servidor fuerza la colocación de una mina y una plantilla de puente. El cliente comprueba un cofre de 54 ranuras, tala un roble en supervivencia y recupera un objeto normal y un accesorio Curios después de una muerte real. Los informes `functional-server.json` y `functional-client.json` muestran el resultado por mod. Chunky sigue en su propia prueba de rendimiento.
+
 ## Cobertura funcional
 
 La prueba automática valida arranque, conexión, renderizado básico y apertura del inventario. El manifiesto de pruebas está en `tests/manifests/client-smoke.json`; allí se pueden agregar casos para items, bloques, entidades, JEI/EMI, mapas, configuraciones y GUIs.

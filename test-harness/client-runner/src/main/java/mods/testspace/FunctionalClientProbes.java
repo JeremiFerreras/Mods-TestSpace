@@ -13,7 +13,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 
 /** Executes test inputs on the render thread of the dedicated smoke client. */
@@ -34,19 +33,22 @@ final class FunctionalClientProbes {
             if (Files.exists(REQUEST)) {
                 request = Files.readString(REQUEST).strip().split("\\s+");
                 Files.delete(REQUEST);
+                LOGGER.info("[testspace] functional {} running {}", request[0], request[1]);
                 age = 0;
                 inputSent = false;
             }
             if (request != null) {
                 age++;
-                if (age > 200) {
-                    finish(false, "timed out waiting for " + request[1]);
+                if (age > 220) {
+                    client.options.keyAttack.setDown(false);
+                    finish(false, "timed out waiting for " + request[1] + ", current screen=" + client.screen);
                     return;
                 }
                 run(client);
             }
         } catch (IOException | RuntimeException error) {
             if (request != null) {
+                client.options.keyAttack.setDown(false);
                 finish(false, error.toString());
             }
             LOGGER.error("[testspace] functional client input failed", error);
@@ -63,21 +65,22 @@ final class FunctionalClientProbes {
             case "chest" -> {
                 if (screenContains(client, "ironchest")) {
                     finish(true, client.screen.getClass().getName());
-                } else if (retryInput()) {
-                    BlockPos target = position();
-                    client.gameMode.useItemOn(client.player, InteractionHand.MAIN_HAND,
-                        new BlockHitResult(Vec3.atCenterOf(target), Direction.WEST, target, false));
+                } else if (retryInput() && client.screen == null
+                    && client.hitResult instanceof BlockHitResult hit && hit.getBlockPos().equals(position())) {
+                    client.gameMode.useItemOn(client.player, InteractionHand.MAIN_HAND, hit);
                 }
             }
             case "chop" -> {
                 BlockPos target = position();
                 if (client.level.getBlockState(target.above(3)).isAir() && inputSent) {
+                    client.options.keyAttack.setDown(false);
                     client.gameMode.stopDestroyBlock();
                     finish(true, "upper tree block disappeared");
                 } else if (client.gameMode.isDestroying()) {
-                    client.gameMode.continueDestroyBlock(target, Direction.WEST);
+                    client.options.keyAttack.setDown(true);
                 } else if (retryInput() && !client.level.getBlockState(target).isAir()) {
                     client.gameMode.startDestroyBlock(target, Direction.WEST);
+                    client.options.keyAttack.setDown(true);
                     inputSent = true;
                 }
             }
