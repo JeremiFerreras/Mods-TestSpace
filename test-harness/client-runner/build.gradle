@@ -27,8 +27,7 @@ neoForge {
         client {
             client()
             programArguments.addAll(
-                "--server", smokeHost.get(),
-                "--port", smokePort.get()
+                "--quickPlayMultiplayer", smokeHost.get() + ":" + smokePort.get()
             )
         }
     }
