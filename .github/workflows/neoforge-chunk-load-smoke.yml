@@ -193,12 +193,12 @@ jobs:
           processed_matches = [
               (int(chunks), float(percent), float(cps))
               for chunks, percent, cps in re.findall(
-                  r"Processed:\\s+(\\d+) chunks \\(([\\d.]+)%\\).*?Rate:\\s+([\\d.]+) cps",
+                  r"Processed:\s+(\d+) chunks \(([\d.]+)%\).*?Rate:\s+([\d.]+) cps",
                   log,
                   re.I,
               )
           ]
-          chunk_task_finished = bool(re.search(r"Chunky.*Task finished.*Processed:\\s+(\\d+) chunks \\(100\\.00%\\)", log, re.I))
+          chunk_task_finished = bool(re.search(r"Chunky.*Task finished.*Processed:\s+(\d+) chunks \(100\.00%\)", log, re.I))
           max_chunks_processed = max((item[0] for item in processed_matches), default=0)
           max_chunk_progress = max((item[1] for item in processed_matches), default=0.0)
           important_lines = [
