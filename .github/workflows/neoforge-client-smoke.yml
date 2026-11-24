@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb imagemagick libgl1-mesa-dri libgl1 libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2t64
+          sudo apt-get install -y xvfb imagemagick libgl1-mesa-dri libgl1 libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2t64 libopenal1t64 || sudo apt-get install -y libopenal1
       - name: Download Prism Launcher
         shell: bash
         run: |
@@ -38,6 +38,28 @@ jobs:
           INSTANCE="$ROOT/instances/mods-testspace-client"
           GAME="$INSTANCE/minecraft"
           mkdir -p "$GAME/mods" "$GAME/screenshots" "$GAME/logs"
+          cat > "$ROOT/accounts.json" <<'JSON'
+          {
+            "accounts": [
+              {
+                "active": true,
+                "profile": {
+                  "capes": [],
+                  "id": "0f6f2b9d-2d3c-4a9b-8f4b-4f7a0a9f1c21",
+                  "name": "ModsTestClient",
+                  "skin": {"id": "", "url": "", "variant": ""}
+                },
+                "type": "Offline",
+                "ygg": {
+                  "extra": {"clientToken": "mods-testspace-client", "userName": "ModsTestClient"},
+                  "iat": 0,
+                  "token": "0"
+                }
+              }
+            ],
+            "formatVersion": 3
+          }
+          JSON
           cat > "$INSTANCE/instance.cfg" <<'CFG'
           InstanceType=OneSix
           name=Mods-TestSpace Client
@@ -64,6 +86,7 @@ jobs:
           set +e
           timeout 180s xvfb-run -a -s "-screen 0 1280x720x24" "$APP" -d "$ROOT" -l mods-testspace-client --offline ModsTestClient > test-harness/runtime/client-launcher.log 2>&1
           LAUNCH_EXIT=$?
+          export LAUNCH_EXIT
           sleep 3
           if command -v import >/dev/null 2>&1; then
             import -window root "$GAME/client-smoke-screen.png" 2>/dev/null || true
@@ -73,8 +96,9 @@ jobs:
             cp "$GAME/logs/latest.log" test-harness/runtime/client-latest.log
           fi
           python3 - <<'PY'
-          import json, pathlib, re
+          import json, os, pathlib, re
           game=pathlib.Path("test-harness/runtime/prism/instances/mods-testspace-client/minecraft")
+          launch_exit=int(os.environ.get("LAUNCH_EXIT", "999"))
           log_path=game/"logs/latest.log"
           log=log_path.read_text(errors="replace") if log_path.exists() else ""
           crash=list((game/"crash-reports").glob("*.txt")) if (game/"crash-reports").exists() else []
@@ -88,7 +112,7 @@ jobs:
             "crashReports": len(crash)
           }
           status="PASS" if all(value for key,value in checks.items() if key!="crashReports") and checks["crashReports"]==0 else "FAIL"
-          report={"status":status,"launchExit":LAUNCH_EXIT,"checks":checks,"log":"minecraft/logs/latest.log"}
+          report={"status":status,"launchExit":launch_exit,"checks":checks,"log":"minecraft/logs/latest.log"}
           pathlib.Path("test-harness/runtime/client-report.json").write_text(json.dumps(report,indent=2))
           print(json.dumps(report,indent=2))
           if status!="PASS":
