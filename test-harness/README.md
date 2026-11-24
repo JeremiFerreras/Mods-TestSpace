@@ -1,64 +1,73 @@
 # Test Harness de Mods
 
-Armazon para construir y probar Minecraft 1.21.1 + NeoForge en dos entornos:
+Armazón para construir y probar Minecraft 1.21.1 + NeoForge en dos entornos:
 
-- servidor dedicado con limite de 4 GB de heap;
-- cliente grafico preparado para Prism Launcher u otro launcher compatible.
+- servidor dedicado con heap máximo de 4 GB;
+- cliente gráfico ejecutado con Gradle/ModDevGradle y conectado al servidor dedicado.
 
 ## Requisitos
 
-- Windows 10/11.
+- Windows 10/11 para las herramientas PowerShell.
 - PowerShell 7 recomendado.
 - Java 21 en PATH.
 - Una copia local del repositorio.
-- Prism Launcher opcional para iniciar el cliente graficamente.
 
-El perfil usa por defecto NeoForge 21.1.265, pero se puede cambiar en config/test-profile.json.
+El perfil usa NeoForge 21.1.265 por defecto y se puede cambiar en `config/test-profile.json`.
 
-## Uso inicial
+## Uso local
 
-Desde la raiz del repositorio:
+Desde la raíz del repositorio:
 
     pwsh ./test-harness/tools/Build-TestEnvironment.ps1
     pwsh ./test-harness/tools/Start-TestServer.ps1
     pwsh ./test-harness/tools/Run-SmokeTests.ps1
-    pwsh ./test-harness/tools/Start-TestClient.ps1
 
-El constructor copia automaticamente:
+El constructor copia automáticamente:
 
-- servidor: 02 - SERVIDOR (solo servidor) + 03 - AMBOS (cliente y servidor);
-- cliente: 01 - CLIENTE (solo cliente) + 03 - AMBOS (cliente y servidor).
+- servidor: `02 - SERVIDOR (solo servidor)` + `03 - AMBOS (cliente y servidor)`;
+- cliente: `01 - CLIENTE (solo cliente)` + `03 - AMBOS (cliente y servidor)`.
 
-Los archivos generados estan dentro de test-harness/runtime/ y no se mezclan con las carpetas originales.
+Los archivos generados quedan dentro de `test-harness/runtime/` y no modifican las carpetas originales.
 
-## Politica de memoria
+## Política de memoria
 
-El servidor se inicia con Xms2G y Xmx4G. La alerta de memoria es 3584 MB. La generacion masiva de chunks sera una fase de estres separada mediante AllowChunkGeneration.
+El servidor usa `Xms2G` y `Xmx4G`. La alerta está fijada en 3584 MB. La generación masiva de chunks se mantiene como fase de estrés separada para no confundir la estabilidad normal con un caso excepcional.
 
-La primera version crea el entorno, copia mods, instala NeoForge, inicia el servidor, prepara el cliente y produce metricas y reportes. La cobertura profunda de cada objeto, bloque, entidad y GUI se agregara mediante manifiestos en tests/manifests/.
+## Prueba gráfica del cliente
 
+La prueba de CI está basada en el patrón de TinkersConstruct para 1.21.1 NeoForge, pero adaptada al objetivo de este repositorio:
 
-## Prueba del cliente
+1. instala el servidor dedicado NeoForge;
+2. arranca el servidor con los mods de servidor y comunes;
+3. prepara `test-harness/client-runner/run/mods` con los mods de cliente y comunes;
+4. ejecuta `gradle runClient` mediante ModDevGradle;
+5. conecta el cliente al servidor dedicado en `127.0.0.1:25565`;
+6. verifica que el cliente entre al mundo;
+7. entrega una captura del mundo y otra intentando abrir el inventario;
+8. analiza crashes, Mixins, OpenGL/GLFW, modelos, texturas y errores críticos.
 
-En Windows, prepara el entorno y sincroniza los mods con una instancia de Prism Launcher:
+El runner reutilizable está en:
 
-    pwsh ./test-harness/tools/Start-TestClient.ps1 -PrismLauncher "C:\Ruta\prismlauncher.exe" -PrismRoot "C:\Ruta\PrismLauncher" -InstanceId "mi-instancia" -PrepareOnly
+- `test-harness/client-runner/settings.gradle`;
+- `test-harness/client-runner/build.gradle`.
 
-Para arrancar la instancia y analizar el log:
+El workflow es `.github/workflows/neoforge-client-smoke.yml`. Los artefactos incluyen logs, reporte y capturas. La prueba no depende de Prism Launcher ni de credenciales de Mojang/Microsoft.
 
-    pwsh ./test-harness/tools/Start-TestClient.ps1 -PrismLauncher "C:\Ruta\prismlauncher.exe" -PrismRoot "C:\Ruta\PrismLauncher" -InstanceId "mi-instancia"
+El reporte también contabiliza duplicados de recetas y errores de EMI como hallazgos no necesariamente fatales. Esto permite detectar problemas visuales o de integración sin ocultarlos detrás de un criterio demasiado permisivo.
 
-El analizador genera `runtime/client/client-report.json`. Comprueba el arranque del cliente, OpenGL/GLFW, Mixins, texturas, modelos, crashes y memoria insuficiente. Las pruebas de inventario, JEI, mapas, configuraciones, items y entidades siguen siendo una lista manual porque requieren interacción visual real.
+## Cobertura funcional
 
-En CI se usa una pantalla virtual y una cuenta offline de prueba; no se requieren credenciales reales. Se conserva una captura de pantalla y los logs como artefactos.
+La prueba automática valida arranque, conexión, renderizado básico y apertura del inventario. El manifiesto de pruebas está en `tests/manifests/client-smoke.json`; allí se pueden agregar casos para items, bloques, entidades, JEI/EMI, mapas, configuraciones y GUIs.
 
+Las pruebas que necesiten interacción detallada deben añadirse como pasos explícitos del runner o como una fase manual local, porque una captura por sí sola no demuestra que un item o pantalla sea funcional.
 
-## Estado de la prueba grafica en CI
+## Estado y diagnóstico
 
-La prueba confirma que Prism Launcher se prepara y carga la instancia, pero un runner limpio no tiene una instalacion de Minecraft ya iniciada ni una cuenta validada para completar el primer bootstrap. Si no aparece `minecraft/logs/latest.log`, el reporte queda como `BLOCKED_LAUNCHER`; esto significa que Minecraft no llego a ejecutarse y no es un error atribuido a los mods.
+Si el cliente no llega a conectarse, el workflow falla y conserva `client-console.log`, `client-latest.log`, `server-console.log` y cualquier captura parcial. La causa debe distinguirse entre:
 
-Para probar la parte grafica real en tu PC, usa una instancia NeoForge 1.21.1 que ya haya arrancado una vez con tu cuenta, proporciona `PRISM_LAUNCHER_EXE`, `PRISM_LAUNCHER_ROOT` y `PRISM_INSTANCE_ID`, y ejecuta:
+- fallo de Gradle/NeoForge;
+- fallo de carga de un mod;
+- fallo de renderizado o assets;
+- servidor no listo;
+- cliente arrancado pero sin conexión.
 
-    pwsh ./test-harness/tools/Start-TestClient.ps1
-
-Despues revisa `runtime/client/client-report.json`, `runtime/client/logs/latest.log` y la ventana del juego. El checklist manual cubre inventario, JEI, mapas, configuraciones, items, bloques y entidades.
