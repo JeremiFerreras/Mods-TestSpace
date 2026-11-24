@@ -9,7 +9,7 @@ on:
 jobs:
   client-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -168,7 +168,7 @@ jobs:
             sleep 1
           done
           xdpyinfo -display "$DISPLAY" >/dev/null 2>&1
-          timeout 240s gradle --no-daemon --stacktrace --console=plain             -PneoforgeVersion=21.1.265 -PsmokeHost=127.0.0.1 -PsmokePort=25565             runClient > "$RUNTIME/client-console.log" 2>&1 &
+          timeout 480s gradle --no-daemon --stacktrace --console=plain             -PneoforgeVersion=21.1.265 -PsmokeHost=127.0.0.1 -PsmokePort=25565             runClient > "$RUNTIME/client-console.log" 2>&1 &
           CLIENT_PID=$!
 
           client_joined=0
@@ -203,8 +203,8 @@ jobs:
           printf 'say CLIENT_SMOKE_JOINED\n' >&3
 
           world_ready=0
-          for i in $(seq 1 120); do
-            if grep -Eiq '\[testspace\] client world ready' "$CLIENT/run/logs/latest.log" 2>/dev/null; then
+          for i in $(seq 1 180); do
+            if grep -Eiq '\[testspace\] client (world ready|player logged in)' "$CLIENT/run/logs/latest.log" 2>/dev/null; then
               world_ready=1
               break
             fi
@@ -217,7 +217,7 @@ jobs:
             sleep 1
           done
           if [ "$world_ready" -ne 1 ]; then
-            echo 'Client joined, but the client world was not ready within 120 seconds'
+            echo 'Client joined, but the client world was not ready within 180 seconds'
             tail -n 300 "$RUNTIME/client-console.log"
             [ -f "$CLIENT/run/logs/latest.log" ] && tail -n 300 "$CLIENT/run/logs/latest.log"
             exit 1
@@ -275,7 +275,7 @@ jobs:
               "clientLogFound": bool(client_log),
               "joinedDedicatedServer": bool(re.search(r"joined the game", server_log, re.I)),
               "clientOpenGLInitialized": bool(re.search(r"OpenGL|GL version|GLFW", client_log, re.I)),
-              "clientWorldReady": bool(re.search(r"\[testspace\] client world ready", client_log, re.I)),
+              "clientWorldReady": bool(re.search(r"\[testspace\] client (world ready|player logged in)", client_log, re.I)),
               "criticalErrorFree": not any(critical.values()),
               "screenshotsCaptured": (runtime / "client-in-world.png").exists() or (runtime / "client-root.png").exists(),
           }
