@@ -9,6 +9,7 @@ from pathlib import Path
 
 def wait_for(log, pattern, offset, seconds=12):
     deadline = time.monotonic() + seconds
+    output = ""
     while time.monotonic() < deadline:
         if log.exists():
             with log.open("rb") as stream:
@@ -18,7 +19,7 @@ def wait_for(log, pattern, offset, seconds=12):
             if match:
                 return match.group(0)
         time.sleep(0.2)
-    raise AssertionError(f"No response matching {pattern} in {log.name}")
+    raise AssertionError(f"No response matching {pattern} in {log.name}: {output.strip()[-1200:]}")
 
 
 class Probes:
@@ -31,12 +32,15 @@ class Probes:
     def command(self, *commands, seconds=18):
         self.sequence += 1
         marker = f"TESTSPACE_COMMAND_END_{self.sequence}"
+        finish = f"scoreboard players set {marker} testspace_smoke {self.sequence}"
         offset = self.server_log.stat().st_size
-        os.write(3, ("\n".join((*commands, f"say {marker}")) + "\n").encode())
-        wait_for(self.server_log, rf"\[Server\]\s+{marker}(?!\d)", offset, seconds)
+        os.write(3, ("\n".join((*commands, finish)) + "\n").encode())
+        completion = wait_for(
+            self.server_log, rf"Set .* for {marker} to {self.sequence}\b", offset, seconds
+        )
         with self.server_log.open("rb") as stream:
             stream.seek(offset)
-            return stream.read().decode(errors="replace").split(marker, 1)[0]
+            return stream.read().decode(errors="replace").split(completion, 1)[0]
 
     def expect(self, command, expected):
         response = self.command(command)
@@ -48,8 +52,10 @@ class Probes:
     def condition(self, predicate, seconds=6):
         deadline = time.monotonic() + seconds
         while True:
-            response = self.command(f"execute {predicate} run say TESTSPACE_ASSERT_OK")
-            if re.search(r"\[Server\]\s+TESTSPACE_ASSERT_OK\b", response):
+            response = self.command(
+                f"execute {predicate} run scoreboard players set TESTSPACE_ASSERT_OK testspace_smoke 1"
+            )
+            if re.search(r"Set .* for TESTSPACE_ASSERT_OK to 1\b", response):
                 return
             if time.monotonic() >= deadline:
                 raise AssertionError(f"{predicate}: {response.strip()[-500:]}")
@@ -144,6 +150,7 @@ class Probes:
 def main():
     mode, server_log, report, *client_run = sys.argv[1:]
     probes = Probes(Path(server_log), Path(client_run[0]) if client_run else None)
+    probes.command("scoreboard objectives add testspace_smoke dummy")
     if mode == "server":
         probes.command("forceload add -48 -48 48 48")
         probes.case("YUNG's Better Mineshafts", probes.mineshaft)
