@@ -9,144 +9,247 @@ on:
 jobs:
   client-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.12'
+
       - name: Install graphical runtime
         shell: bash
         run: |
+          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y xvfb imagemagick libgl1-mesa-dri libgl1 libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2t64 libopenal1t64 xdotool || sudo apt-get install -y libopenal1 xdotool
-      - name: Download Prism Launcher
+          sudo apt-get install -y xvfb imagemagick xdotool libgl1 libgl1-mesa-dri libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2t64 libopenal1t64 ||             sudo apt-get install -y xvfb imagemagick xdotool libgl1 libgl1-mesa-dri libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2 libopenal1
+
+      - name: Prepare dedicated NeoForge server
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p test-harness/runtime/tools test-harness/runtime/prism
-          curl --fail --location --retry 3 https://github.com/PrismLauncher/PrismLauncher/releases/download/11.1.1/PrismLauncher-Linux-x86_64.AppImage -o test-harness/runtime/tools/PrismLauncher.AppImage
-          chmod +x test-harness/runtime/tools/PrismLauncher.AppImage
-      - name: Create Prism instance and copy client mods
+          VERSION=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["neoforgeVersion"])')
+          SERVER="$PWD/test-harness/runtime/server"
+          mkdir -p "$SERVER/mods" "$SERVER/logs" "$PWD/test-harness/runtime/cache"
+          cp "02 - SERVIDOR (solo servidor)"/*.jar "$SERVER/mods/"
+          cp "03 - AMBOS (cliente y servidor)"/*.jar "$SERVER/mods/"
+          INSTALLER="$PWD/test-harness/runtime/cache/neoforge-$VERSION-installer.jar"
+          curl --fail --location --retry 3 "https://maven.neoforged.net/releases/net/neoforged/neoforge/$VERSION/neoforge-$VERSION-installer.jar" -o "$INSTALLER"
+          (cd "$SERVER" && java -jar "$INSTALLER" --installServer)
+          printf '%s\n' '-Xms2G' '-Xmx4G' '-XX:+UseG1GC' '-XX:+ParallelRefProcEnabled' '-XX:MaxGCPauseMillis=200' '-XX:+HeapDumpOnOutOfMemoryError' '-XX:HeapDumpPath=logs' > "$SERVER/user_jvm_args.txt"
+          printf 'eula=true\n' > "$SERVER/eula.txt"
+          cat > "$SERVER/server.properties" <<'PROPERTIES'
+          motd=Mods-TestSpace client smoke server
+          gamemode=creative
+          difficulty=normal
+          level-name=test-world
+          view-distance=8
+          simulation-distance=8
+          max-players=8
+          online-mode=false
+          enable-command-block=true
+          sync-chunk-writes=false
+          PROPERTIES
+          test -f "$SERVER/run.sh"
+
+      - name: Stage direct Gradle client run
         shell: bash
         run: |
           set -euo pipefail
-          ROOT="$PWD/test-harness/runtime/prism"
-          INSTANCE="$ROOT/instances/mods-testspace-client"
-          GAME="$INSTANCE/minecraft"
-          mkdir -p "$GAME/mods" "$GAME/screenshots" "$GAME/logs"
-          cat > "$ROOT/accounts.json" <<'JSON'
-          {
-            "accounts": [
-              {
-                "active": true,
-                "profile": {
-                  "capes": [],
-                  "id": "0f6f2b9d-2d3c-4a9b-8f4b-4f7a0a9f1c21",
-                  "name": "ModsTestClient",
-                  "skin": {"id": "", "url": "", "variant": ""}
-                },
-                "type": "Offline",
-                "ygg": {
-                  "extra": {"clientToken": "mods-testspace-client", "userName": "ModsTestClient"},
-                  "iat": 0,
-                  "token": "0"
-                }
-              }
-            ],
-            "formatVersion": 3
-          }
-          JSON
-          cat > "$INSTANCE/instance.cfg" <<'CFG'
-          InstanceType=OneSix
-          name=Mods-TestSpace Client
-          MCLaunchMethod=LauncherPart
-          CFG
-          cat > "$INSTANCE/mmc-pack.json" <<'JSON'
-          {
-            "formatVersion": 1,
-            "components": [
-              {"uid": "net.minecraft", "version": "1.21.1", "important": true},
-              {"uid": "org.lwjgl3", "version": "3.3.3"},
-              {"uid": "net.neoforged", "version": "21.1.265"}
-            ]
-          }
-          JSON
-          cp "01 - CLIENTE (solo cliente)"/*.jar "$GAME/mods/"
-          cp "03 - AMBOS (cliente y servidor)"/*.jar "$GAME/mods/"
-      - name: Launch client in virtual display and inspect graphics
+          CLIENT="$PWD/test-harness/client-runner"
+          mkdir -p "$CLIENT/run/mods" "$CLIENT/run/screenshots" "$PWD/test-harness/runtime"
+          cp "01 - CLIENTE (solo cliente)"/*.jar "$CLIENT/run/mods/"
+          cp "03 - AMBOS (cliente y servidor)"/*.jar "$CLIENT/run/mods/"
+          printf '%s\n' "Staged client mods:" 
+          find "$CLIENT/run/mods" -maxdepth 1 -type f -name '*.jar' -printf '  %f\n' | sort
+
+      - name: Launch dedicated server and graphical client
         shell: bash
         run: |
           set -uo pipefail
-          ROOT="$PWD/test-harness/runtime/prism"
-          INSTANCE="$ROOT/instances/mods-testspace-client"
-          GAME="$INSTANCE/minecraft"
-          APP="$PWD/test-harness/runtime/tools/PrismLauncher.AppImage"
-          set +e
-          timeout 180s xvfb-run -a -s "-screen 0 1280x720x24" "$APP" -d "$ROOT" --launch=mods-testspace-client --profile=ModsTestClient --offline=ModsTestClient --show-window > test-harness/runtime/client-launcher.log 2>&1
-          LAUNCH_EXIT=$?
-          export LAUNCH_EXIT
-          sleep 3
-          if command -v import >/dev/null 2>&1; then
-            import -window root "test-harness/runtime/client-smoke-screen.png" 2>/dev/null || true
-          fi
-          if command -v xdotool >/dev/null 2>&1; then
-            xdotool search --onlyvisible --name ".*" getwindowname > test-harness/runtime/client-windows.txt 2>/dev/null || true
-          fi
-          echo "launch_exit=$LAUNCH_EXIT" > test-harness/runtime/client-status.txt
-          if [ -f "$GAME/logs/latest.log" ]; then
-            cp "$GAME/logs/latest.log" test-harness/runtime/client-latest.log
-          fi
-          python3 - <<'PY'
-          import json, os, pathlib, re
-          game=pathlib.Path("test-harness/runtime/prism/instances/mods-testspace-client/minecraft")
-          launch_exit=int(os.environ.get("LAUNCH_EXIT", "999"))
-          launcher_log=pathlib.Path("test-harness/runtime/client-launcher.log")
-          log_path=game/"logs/latest.log"
-          log=log_path.read_text(errors="replace") if log_path.exists() else ""
-          launcher_text=launcher_log.read_text(errors="replace") if launcher_log.exists() else ""
-          crash=list((game/"crash-reports").glob("*.txt")) if (game/"crash-reports").exists() else []
-          if not log:
-              report={
-                "status":"BLOCKED_LAUNCHER",
-                "launchExit":launch_exit,
-                "checks":{"logFound":False,"minecraftProcessStarted":False,"crashReports":len(crash)},
-                "findings":["Prism Launcher no inicio el proceso de Minecraft dentro de 180 segundos.","No se genero minecraft/logs/latest.log ni crash-report; no se puede atribuir el bloqueo a los mods.","La instancia CI necesita una instalacion de Minecraft/NeoForge previamente preparada o una cuenta que permita completar el primer bootstrap."],
-                "launcherLogTail":launcher_text[-4000:]
-              }
-              pathlib.Path("test-harness/runtime/client-report.json").write_text(json.dumps(report,indent=2))
-              print(json.dumps(report,indent=2))
-              raise SystemExit(0)
-          checks={
-            "logFound": bool(log),
-            "clientEnvironment": bool(re.search(r"EnvType.CLIENT|ModLauncher.*CLIENT|Minecraft",log)),
-            "noFatalCrash": not bool(re.search(r"Exception in thread|Fatal error|The game crashed|OutOfMemoryError|NoSuchMethodError|NoClassDefFoundError|ModLoadingException",log)),
-            "noRenderFailure": not bool(re.search(r"OpenGL error|GL_INVALID|GLFW error|Failed to create.*window|Could not initialize.*renderer",log)),
-            "noTextureFailure": not bool(re.search(r"missingno|Unable to load texture|Unable to load model",log)),
-            "noMixinFailure": not bool(re.search(r"Mixin apply failed|Mixin transformation failed|Critical injection failure",log)),
-            "crashReports": len(crash)
+          SERVER="$PWD/test-harness/runtime/server"
+          CLIENT="$PWD/test-harness/client-runner"
+          RUNTIME="$PWD/test-harness/runtime"
+          SERVER_PID=""
+          CLIENT_PID=""
+          exec 3>/dev/null
+
+          cleanup() {
+            set +e
+            if [ -n "$CLIENT_PID" ] && kill -0 "$CLIENT_PID" 2>/dev/null; then
+              kill "$CLIENT_PID" 2>/dev/null || true
+              sleep 2
+              kill -KILL "$CLIENT_PID" 2>/dev/null || true
+            fi
+            if [ -n "$SERVER_PID" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
+              printf 'stop\n' >&3 2>/dev/null || true
+              sleep 3
+              kill "$SERVER_PID" 2>/dev/null || true
+            fi
+            exec 3>&- 2>/dev/null || true
           }
-          status="PASS" if all(value for key,value in checks.items() if key!="crashReports") and checks["crashReports"]==0 else "FAIL"
-          report={"status":status,"launchExit":launch_exit,"checks":checks,"log":"minecraft/logs/latest.log"}
-          pathlib.Path("test-harness/runtime/client-report.json").write_text(json.dumps(report,indent=2))
-          print(json.dumps(report,indent=2))
-          if status!="PASS":
+          trap cleanup EXIT
+
+          cd "$SERVER"
+          rm -f server.in
+          mkfifo server.in
+          ./run.sh nogui < server.in > "$RUNTIME/server-console.log" 2>&1 &
+          SERVER_PID=$!
+          exec 3>server.in
+
+          server_ready=0
+          for i in $(seq 1 180); do
+            if grep -q 'Done (' "$RUNTIME/server-console.log" 2>/dev/null; then
+              server_ready=1
+              break
+            fi
+            if grep -Eiq 'ModLoadingException|Errors during loading|Exception in server tick loop|OutOfMemoryError' "$RUNTIME/server-console.log" logs/debug.log 2>/dev/null; then
+              echo 'Critical server startup error'
+              tail -n 300 "$RUNTIME/server-console.log"
+              exit 1
+            fi
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              echo 'Dedicated server exited before becoming ready'
+              tail -n 300 "$RUNTIME/server-console.log"
+              exit 1
+            fi
+            sleep 1
+          done
+          if [ "$server_ready" -ne 1 ]; then
+            echo 'Dedicated server did not reach Done within 180 seconds'
+            tail -n 300 "$RUNTIME/server-console.log"
+            exit 1
+          fi
+
+          cd "$CLIENT"
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24'             gradle --no-daemon --stacktrace --console=plain               -PneoforgeVersion=21.1.265 -PsmokeHost=127.0.0.1 -PsmokePort=25565               runClient > "$RUNTIME/client-console.log" 2>&1 &
+          CLIENT_PID=$!
+
+          client_joined=0
+          for i in $(seq 1 240); do
+            if grep -Eiq 'joined the game' "$RUNTIME/server-console.log" 2>/dev/null; then
+              client_joined=1
+              break
+            fi
+            if grep -Eiq 'The game crashed|OutOfMemoryError|NoClassDefFoundError|NoSuchMethodError|Mixin apply failed|Critical injection failure|Failed to create.*window|Could not initialize.*renderer' "$RUNTIME/client-console.log" "$CLIENT/run/logs/latest.log" 2>/dev/null; then
+              echo 'Critical client startup/rendering error'
+              tail -n 300 "$RUNTIME/client-console.log"
+              [ -f "$CLIENT/run/logs/latest.log" ] && tail -n 300 "$CLIENT/run/logs/latest.log"
+              exit 1
+            fi
+            if ! kill -0 "$CLIENT_PID" 2>/dev/null; then
+              echo 'Gradle client process exited before the client joined'
+              tail -n 300 "$RUNTIME/client-console.log"
+              exit 1
+            fi
+            sleep 1
+          done
+
+          if [ "$client_joined" -ne 1 ]; then
+            echo 'Client did not join the dedicated server within 240 seconds'
+            tail -n 300 "$RUNTIME/client-console.log"
+            [ -f "$CLIENT/run/logs/latest.log" ] && tail -n 300 "$CLIENT/run/logs/latest.log"
+            exit 1
+          fi
+
+          printf 'give @a minecraft:diamond 1\n' >&3
+          printf 'give @a minecraft:crafting_table 1\n' >&3
+          printf 'say CLIENT_SMOKE_JOINED\n' >&3
+          sleep 8
+
+          WINDOW_ID=$(xdotool search --onlyvisible --name 'Minecraft' 2>/dev/null | head -n 1 || true)
+          if [ -n "$WINDOW_ID" ]; then
+            xdotool windowactivate "$WINDOW_ID" 2>/dev/null || true
+            import -window "$WINDOW_ID" "$RUNTIME/client-in-world.png" 2>/dev/null || true
+            xdotool key --window "$WINDOW_ID" e 2>/dev/null || true
+            sleep 3
+            import -window "$WINDOW_ID" "$RUNTIME/client-inventory.png" 2>/dev/null || true
+            xdotool key --window "$WINDOW_ID" Escape 2>/dev/null || true
+            xdotool getwindowname "$WINDOW_ID" > "$RUNTIME/client-window-title.txt" 2>/dev/null || true
+          else
+            import -window root "$RUNTIME/client-root.png" 2>/dev/null || true
+          fi
+
+          if [ -f "$CLIENT/run/logs/latest.log" ]; then
+            cp "$CLIENT/run/logs/latest.log" "$RUNTIME/client-latest.log"
+          fi
+
+          python3 - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+
+          runtime = Path("test-harness/runtime")
+          client_log_path = runtime / "client-latest.log"
+          if not client_log_path.exists():
+              candidate = Path("test-harness/client-runner/run/logs/latest.log")
+              if candidate.exists():
+                  client_log_path = candidate
+          client_log = client_log_path.read_text(errors="replace") if client_log_path.exists() else ""
+          server_log = (runtime / "server-console.log").read_text(errors="replace") if (runtime / "server-console.log").exists() else ""
+          combined = client_log + "\n" + server_log
+
+          critical_patterns = {
+              "fatalCrash": r"Exception in thread|The game crashed|OutOfMemoryError|NoClassDefFoundError|NoSuchMethodError|ModLoadingException",
+              "mixinFailure": r"Mixin apply failed|Mixin transformation failed|Critical injection failure",
+              "renderFailure": r"OpenGL error|GL_INVALID|GLFW error|Failed to create.*window|Could not initialize.*renderer",
+              "assetFailure": r"Unable to load texture|Unable to load model|missingno",
+          }
+          critical = {name: len(re.findall(pattern, combined, re.I)) for name, pattern in critical_patterns.items()}
+          duplicate_recipes = len(re.findall(r"recipes loaded with the same id", client_log, re.I))
+          emi_errors = len(re.findall(r"\[EMI.*\].*\bERROR\b", client_log, re.I))
+          checks = {
+              "serverReachedDone": "Done (" in server_log,
+              "clientLogFound": bool(client_log),
+              "joinedDedicatedServer": bool(re.search(r"joined the game", server_log, re.I)),
+              "clientOpenGLInitialized": bool(re.search(r"OpenGL|GL version|GLFW", client_log, re.I)),
+              "criticalErrorFree": not any(critical.values()),
+              "screenshotsCaptured": (runtime / "client-in-world.png").exists() or (runtime / "client-root.png").exists(),
+          }
+          status = "PASS" if all(checks.values()) else "FAIL"
+          report = {
+              "status": status,
+              "checks": checks,
+              "criticalMatches": critical,
+              "recipeDuplicateCount": duplicate_recipes,
+              "emiErrorCount": emi_errors,
+              "serverLog": "server-console.log",
+              "clientLog": str(client_log_path),
+              "screenshots": [
+                  str(p.relative_to(runtime)) for p in sorted(runtime.glob("client-*.png"))
+              ],
+              "notes": [
+                  "La prueba usa ModDevGradle/runClient con Xvfb.",
+                  "El cliente se conecta a un servidor NeoForge dedicado en 127.0.0.1:25565.",
+                  "La captura de inventario se intenta después de abrir la pantalla E."
+              ],
+          }
+          (runtime / "client-report.json").write_text(json.dumps(report, indent=2))
+          print(json.dumps(report, indent=2))
+          if status != "PASS":
               raise SystemExit(1)
           PY
-      - name: Upload client logs and screenshot
+
+      - name: Upload client logs, screenshots, and report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: neoforge-client-smoke-results
           path: |
             test-harness/runtime/client-report.json
-            test-harness/runtime/client-status.txt
-            test-harness/runtime/client-launcher.log
+            test-harness/runtime/client-console.log
             test-harness/runtime/client-latest.log
-            test-harness/runtime/prism/instances/mods-testspace-client/minecraft/logs/
-            test-harness/runtime/client-smoke-screen.png
-            test-harness/runtime/client-windows.txt
+            test-harness/runtime/client-*.png
+            test-harness/runtime/client-window-title.txt
+            test-harness/runtime/server-console.log
+            test-harness/runtime/server/logs/
+            test-harness/client-runner/run/logs/
           if-no-files-found: warn
