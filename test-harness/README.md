@@ -51,3 +51,14 @@ Para arrancar la instancia y analizar el log:
 El analizador genera `runtime/client/client-report.json`. Comprueba el arranque del cliente, OpenGL/GLFW, Mixins, texturas, modelos, crashes y memoria insuficiente. Las pruebas de inventario, JEI, mapas, configuraciones, items y entidades siguen siendo una lista manual porque requieren interacción visual real.
 
 En CI se usa una pantalla virtual y una cuenta offline de prueba; no se requieren credenciales reales. Se conserva una captura de pantalla y los logs como artefactos.
+
+
+## Estado de la prueba grafica en CI
+
+La prueba confirma que Prism Launcher se prepara y carga la instancia, pero un runner limpio no tiene una instalacion de Minecraft ya iniciada ni una cuenta validada para completar el primer bootstrap. Si no aparece `minecraft/logs/latest.log`, el reporte queda como `BLOCKED_LAUNCHER`; esto significa que Minecraft no llego a ejecutarse y no es un error atribuido a los mods.
+
+Para probar la parte grafica real en tu PC, usa una instancia NeoForge 1.21.1 que ya haya arrancado una vez con tu cuenta, proporciona `PRISM_LAUNCHER_EXE`, `PRISM_LAUNCHER_ROOT` y `PRISM_INSTANCE_ID`, y ejecuta:
+
+    pwsh ./test-harness/tools/Start-TestClient.ps1
+
+Despues revisa `runtime/client/client-report.json`, `runtime/client/logs/latest.log` y la ventana del juego. El checklist manual cubre inventario, JEI, mapas, configuraciones, items, bloques y entidades.
