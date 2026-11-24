@@ -1,0 +1,260 @@
+name: NeoForge chunk-load stress test
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      radius_blocks:
+        description: "Chunky radius in blocks"
+        required: false
+        default: "128"
+
+jobs:
+  chunk-load-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sync mod folders from main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main --depth=1
+          git checkout origin/main -- \
+            "Mods Cliente solo + con librerias" \
+            "Mods de SERVER, Con librerias" \
+            "Mods Server + Cliente (con librerias)"
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Build NeoForge test server
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["neoforgeVersion"])')
+          SERVER="test-harness/runtime/chunk-server"
+          mkdir -p "$SERVER/mods" "$SERVER/logs" "test-harness/runtime/cache"
+          SERVER_MODS_SOURCE=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["folders"]["serverOnly"])')
+          BOTH_MODS_SOURCE=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["folders"]["both"])')
+          cp "$SERVER_MODS_SOURCE"/*.jar "$SERVER/mods/"
+          cp "$BOTH_MODS_SOURCE"/*.jar "$SERVER/mods/"
+          python3 - <<'PY'
+          import json
+          import shutil
+          import subprocess
+          from pathlib import Path
+
+          profile = json.loads(Path("test-harness/config/test-profile.json").read_text())
+          cache = Path("test-harness/runtime/cache")
+          target = Path("test-harness/runtime/chunk-server/mods")
+          for dependency in profile.get("extraDependencies", []):
+              destination = cache / dependency["name"]
+              subprocess.run([
+                  "curl", "--fail", "--location", "--retry", "3",
+                  dependency["url"], "-o", str(destination)
+              ], check=True)
+              if "server" in dependency.get("sides", []):
+                  shutil.copy2(destination, target / dependency["name"])
+          PY
+          INSTALLER="test-harness/runtime/cache/neoforge-$VERSION-installer.jar"
+          curl --fail --location --retry 3 "https://maven.neoforged.net/releases/net/neoforged/neoforge/$VERSION/neoforge-$VERSION-installer.jar" -o "$INSTALLER"
+          (cd "$SERVER" && java -jar "../../../$INSTALLER" --installServer)
+          printf '%s\n' '-Xms2G' '-Xmx4G' '-XX:+UseG1GC' '-XX:+ParallelRefProcEnabled' '-XX:MaxGCPauseMillis=200' '-XX:+HeapDumpOnOutOfMemoryError' '-XX:HeapDumpPath=logs' > "$SERVER/user_jvm_args.txt"
+          printf 'eula=true\n' > "$SERVER/eula.txt"
+          cat > "$SERVER/server.properties" <<'PROPERTIES'
+          motd=Mods-TestSpace chunk-load smoke
+          gamemode=creative
+          difficulty=normal
+          level-name=chunk-load-world
+          view-distance=8
+          simulation-distance=8
+          max-players=8
+          online-mode=false
+          enable-command-block=true
+          sync-chunk-writes=false
+          PROPERTIES
+          test -f "$SERVER/run.sh"
+
+      - name: Generate chunks and collect TPS
+        shell: bash
+        env:
+          RADIUS_BLOCKS: ${{ github.event.inputs.radius_blocks || '128' }}
+        run: |
+          set -uo pipefail
+          cd test-harness/runtime/chunk-server
+          mkfifo server.in
+          ./run.sh nogui < server.in > server.log 2>&1 &
+          WRAPPER_PID=$!
+          exec 3>server.in
+
+          cleanup() {
+            set +e
+            if kill -0 "$WRAPPER_PID" 2>/dev/null; then
+              printf 'chunky pause\n' >&3 2>/dev/null || true
+              printf 'stop\n' >&3 2>/dev/null || true
+            fi
+            exec 3>&- 2>/dev/null || true
+            wait "$WRAPPER_PID" || true
+            rm -f server.in
+          }
+          trap cleanup EXIT
+
+          ready=0
+          for i in $(seq 1 180); do
+            if grep -q 'Done (' server.log; then
+              ready=1
+              break
+            fi
+            if grep -Eiq 'ModLoadingException|Errors during loading|Exception in server tick loop|OutOfMemoryError|NoClassDefFoundError|NoSuchMethodError' server.log logs/debug.log 2>/dev/null; then
+              echo 'Critical server startup error'
+              tail -n 300 server.log
+              exit 1
+            fi
+            if ! kill -0 "$WRAPPER_PID" 2>/dev/null; then
+              echo 'Dedicated server exited before becoming ready'
+              tail -n 300 server.log
+              exit 1
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo 'Dedicated server did not reach Done within 180 seconds'
+            tail -n 300 server.log
+            exit 1
+          fi
+
+          echo 'timestamp,rss_mb,java_pid' > memory.csv
+          printf 'chunky world minecraft:overworld\n' >&3
+          printf 'chunky shape square\n' >&3
+          printf 'chunky center 0 0\n' >&3
+          printf 'chunky radius %s\n' "$RADIUS_BLOCKS" >&3
+          printf 'chunky start\n' >&3
+
+          for i in $(seq 1 24); do
+            printf 'spark tps\n' >&3
+            printf 'chunky progress\n' >&3
+            JAVA_PID=$(pgrep -P "$WRAPPER_PID" -f '[j]ava' | head -n 1 || true)
+            if [ -n "$JAVA_PID" ] && [ -r "/proc/$JAVA_PID/status" ]; then
+              RSS_KB=$(awk '/VmRSS:/ {print $2}' "/proc/$JAVA_PID/status")
+              RSS_MB=$((RSS_KB / 1024))
+              echo "$(date -u +%FT%TZ),$RSS_MB,$JAVA_PID" >> memory.csv
+            fi
+            if grep -Eiq 'OutOfMemoryError|Exception in server tick loop|ModLoadingException|Errors during loading|NoClassDefFoundError|NoSuchMethodError' server.log logs/debug.log 2>/dev/null; then
+              echo 'Critical error detected during chunk generation'
+              tail -n 300 server.log
+              exit 1
+            fi
+            sleep 5
+          done
+
+          printf 'chunky progress\n' >&3
+          printf 'spark tps\n' >&3
+          sleep 3
+          printf 'stop\n' >&3
+          wait "$WRAPPER_PID" || true
+
+          if grep -Eiq 'OutOfMemoryError|Exception in server tick loop|ModLoadingException|Errors during loading|NoClassDefFoundError|NoSuchMethodError' server.log logs/debug.log; then
+            echo 'Critical error detected after chunk generation'
+            tail -n 300 server.log
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          log_path = Path("logs/debug.log") if Path("logs/debug.log").exists() else Path("server.log")
+          log = log_path.read_text(errors="replace")
+          rows = []
+          for line in Path("memory.csv").read_text().splitlines()[1:]:
+              parts = line.split(",")
+              if len(parts) >= 3:
+                  rows.append(float(parts[1]))
+
+          tps = []
+          for line in log.splitlines():
+              if "*" in line and ("spark" in line.lower() or "[⚡]" in line):
+                  tps.extend(float(x) for x in re.findall(r"\*(\d+(?:\.\d+)?)", line))
+
+          chunk_lines = [
+              line.strip() for line in log.splitlines()
+              if re.search(r"Chunky|chunk generation|chunks? (processed|generated|loaded)|progress", line, re.I)
+          ]
+          important_lines = [
+              line.strip() for line in log.splitlines()
+              if re.search(
+                  r"Chunky|Can't keep up|overload|OutOfMemoryError|Exception in server tick loop|"
+                  r"ModLoadingException|Errors during loading|NoClassDefFoundError|NoSuchMethodError|"
+                  r"\\bWARN\\b|\\bERROR\\b",
+                  line,
+                  re.I,
+              )
+          ]
+
+          critical = {
+              "outOfMemory": len(re.findall(r"OutOfMemoryError", log, re.I)),
+              "serverTickException": len(re.findall(r"Exception in server tick loop", log, re.I)),
+              "modLoading": len(re.findall(r"ModLoadingException|Errors during loading", log, re.I)),
+              "missingClass": len(re.findall(r"NoClassDefFoundError|NoSuchMethodError", log, re.I)),
+          }
+          report = {
+              "status": "PASS",
+              "test": "chunk-load-smoke",
+              "radiusBlocks": int(os.environ.get("RADIUS_BLOCKS", "128")),
+              "memorySamples": len(rows),
+              "maxRssMb": max(rows) if rows else None,
+              "averageRssMb": round(sum(rows) / len(rows), 1) if rows else None,
+              "memoryAlertMb": 3584,
+              "tpsSamples": len(tps),
+              "tpsDuringChunkLoad": tps,
+              "minTps": min(tps) if tps else None,
+              "averageTps": round(sum(tps) / len(tps), 3) if tps else None,
+              "serverReachedDone": "Done (" in log,
+              "chunkyCommandSeen": bool(re.search(r"Chunky", log, re.I)),
+              "chunkTaskStarted": bool(re.search(r"Chunky.*(start|generat|task)", log, re.I)),
+              "chunkProgressMessages": len(chunk_lines),
+              "chunkLogExamples": chunk_lines[-30:],
+              "importantMessages": important_lines[-60:],
+              "criticalMatches": critical,
+              "notes": [
+                  "Se usa Chunky para generar un cuadrado pequeño alrededor de 0,0.",
+                  "Durante la generación se consulta spark tps cada 5 segundos.",
+                  "El radio predeterminado es 128 bloques para probar carga/generación sin convertirlo en una prueba masiva.",
+                  "Los avisos WARN/ERROR se conservan como diagnóstico; solo los fallos críticos hacen fallar la prueba."
+              ]
+          }
+          if report["maxRssMb"] is not None and report["maxRssMb"] > report["memoryAlertMb"]:
+              report["status"] = "FAIL"
+          if not report["tpsSamples"]:
+              report["status"] = "TPS_NOT_MEASURED"
+          if not report["chunkyCommandSeen"] or not report["chunkTaskStarted"]:
+              report["status"] = "CHUNK_TEST_NOT_STARTED"
+          if any(critical.values()):
+              report["status"] = "FAIL"
+          Path("../chunk-report.json").write_text(json.dumps(report, indent=2))
+          print(json.dumps(report, indent=2))
+          if report["status"] != "PASS":
+              raise SystemExit(1)
+          PY
+
+      - name: Upload chunk logs and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neoforge-chunk-load-results
+          path: |
+            test-harness/runtime/chunk-server/server.log
+            test-harness/runtime/chunk-server/memory.csv
+            test-harness/runtime/chunk-report.json
+            test-harness/runtime/chunk-server/logs/
+          if-no-files-found: warn
