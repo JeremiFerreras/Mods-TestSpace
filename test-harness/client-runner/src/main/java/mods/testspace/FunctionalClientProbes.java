@@ -24,6 +24,8 @@ final class FunctionalClientProbes {
     private static String[] request;
     private static int age;
     private static boolean inputSent;
+    private static int targetEntityId;
+    private static int targetEntityTicks;
 
     private FunctionalClientProbes() {}
 
@@ -38,6 +40,8 @@ final class FunctionalClientProbes {
                 LOGGER.info("[testspace] functional {} running {}", request[0], request[1]);
                 age = 0;
                 inputSent = false;
+                targetEntityId = -1;
+                targetEntityTicks = 0;
             }
             if (request != null) {
                 age++;
@@ -86,11 +90,17 @@ final class FunctionalClientProbes {
                     client.options.keyAttack.setDown(false);
                     client.gameMode.stopDestroyBlock();
                     finish(true, "upper tree block disappeared");
-                } else if (client.gameMode.isDestroying()) {
-                    client.gameMode.continueDestroyBlock(target, Direction.WEST);
-                } else if (retryInput() && !client.level.getBlockState(target).isAir()) {
-                    client.gameMode.startDestroyBlock(target, Direction.WEST);
-                    inputSent = true;
+                } else if (client.hitResult instanceof BlockHitResult hit
+                    && hit.getBlockPos().equals(target)
+                    && BuiltInRegistries.ITEM.getKey(client.player.getMainHandItem().getItem())
+                        .toString().equals("minecraft:diamond_axe")) {
+                    if (!client.gameMode.isDestroying() && retryInput()) {
+                        client.gameMode.startDestroyBlock(target, hit.getDirection());
+                        inputSent = true;
+                    }
+                    client.options.keyAttack.setDown(true);
+                } else {
+                    client.options.keyAttack.setDown(false);
                 }
             }
             case "equip" -> {
@@ -103,11 +113,20 @@ final class FunctionalClientProbes {
             case "corpse" -> {
                 if (screenContains(client, "corpse")) {
                     finish(true, client.screen.getClass().getName());
-                } else if (retryInput()) {
+                } else if (!inputSent) {
                     client.level.getEntities(client.player, client.player.getBoundingBox().inflate(4),
                         entity -> BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString().equals("corpse:corpse"))
                         .stream().min(Comparator.comparingDouble(entity -> entity.distanceToSqr(client.player)))
-                        .ifPresent(entity -> client.gameMode.interact(client.player, entity, InteractionHand.MAIN_HAND));
+                        .ifPresent(entity -> {
+                            if (entity.getId() != targetEntityId) {
+                                targetEntityId = entity.getId();
+                                targetEntityTicks = 0;
+                            }
+                            if (++targetEntityTicks >= 12) {
+                                client.gameMode.interact(client.player, entity, InteractionHand.MAIN_HAND);
+                                inputSent = true;
+                            }
+                        });
                 }
             }
             case "transfer" -> {
