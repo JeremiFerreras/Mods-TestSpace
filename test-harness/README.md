@@ -57,6 +57,16 @@ El reporte también contabiliza duplicados de recetas y errores de EMI como hall
 
 Las dependencias descubiertas durante las pruebas se registran en `config/test-profile.json` bajo `extraDependencies`. Actualmente incluye SuperMartijn642's Core Lib para satisfacer el mixin de Formations, y el constructor replica Cupboard al cliente porque Connectivity lo requiere aunque el jar todavía esté almacenado en la carpeta de servidor.
 
+## Auditoria de carpetas
+
+En la última auditoría de la rama `test-harness` se encontraron 96 JAR clasificados y ningún JAR fuera de las tres carpetas de lado:
+
+- `01 - CLIENTE (solo cliente)`: 17 mods.
+- `02 - SERVIDOR (solo servidor)`: 20 mods.
+- `03 - AMBOS (cliente y servidor)`: 59 mods.
+
+Rhenium permanece como servidor-only y ThreadTweak como mod común. Formations y sus addons se conservan en la colección común para el servidor, pero se excluyen del staging del cliente porque su metadata actual declara el cliente como no soportado.
+
 ## Cobertura funcional
 
 La prueba automática valida arranque, conexión, renderizado básico y apertura del inventario. El manifiesto de pruebas está en `tests/manifests/client-smoke.json`; allí se pueden agregar casos para items, bloques, entidades, JEI/EMI, mapas, configuraciones y GUIs.
