@@ -6,6 +6,7 @@ import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
@@ -19,7 +20,15 @@ public final class ClientSmokeMod {
 
     public ClientSmokeMod() {
         NeoForge.EVENT_BUS.addListener(ClientSmokeMod::onClientTick);
+        NeoForge.EVENT_BUS.addListener(ClientSmokeMod::onClientPlayerLoggingIn);
         LOGGER.info("[testspace] client smoke listener registered");
+    }
+
+    public static void onClientPlayerLoggingIn(ClientPlayerNetworkEvent.LoggingIn event) {
+        if (!worldReadyObserved) {
+            worldReadyObserved = true;
+            LOGGER.info("[testspace] client player logged in; graphical smoke actions may begin");
+        }
     }
 
     public static void onClientTick(ClientTickEvent.Post event) {
