@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb imagemagick libgl1-mesa-dri libgl1 libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2t64 libopenal1t64 || sudo apt-get install -y libopenal1 xdotool
+          sudo apt-get install -y xvfb imagemagick libgl1-mesa-dri libgl1 libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2t64 libopenal1t64 xdotool || sudo apt-get install -y libopenal1 xdotool
       - name: Download Prism Launcher
         shell: bash
         run: |
@@ -135,5 +135,5 @@ jobs:
             test-harness/runtime/client-latest.log
             test-harness/runtime/prism/instances/mods-testspace-client/minecraft/logs/
             test-harness/runtime/client-smoke-screen.png
-test-harness/runtime/client-windows.txt
+            test-harness/runtime/client-windows.txt
           if-no-files-found: warn
