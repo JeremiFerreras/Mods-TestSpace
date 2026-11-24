@@ -109,9 +109,8 @@ jobs:
                   rows.append(float(parts[1]))
           tps = []
           for line in log.splitlines():
-              if "TPS from" in line:
-                  tail = line.rsplit(":", 1)[-1]
-                  tps.extend(float(x) for x in re.findall(r"(?<![\w.])(?:\d+\.\d+|\d+)(?![\w.])", tail))
+              if "[⚡]" in line and "*" in line:
+                  tps.extend(float(x) for x in re.findall(r"\*(\d+(?:\.\d+)?)", line))
           report = {
               "status": "PASS",
               "memorySamples": len(rows),
