@@ -87,7 +87,7 @@ jobs:
             "noMixinFailure": not bool(re.search(r"Mixin apply failed|Mixin transformation failed|Critical injection failure",log)),
             "crashReports": len(crash)
           }
-          status="PASS" if all(checks.values()) else "FAIL"
+          status="PASS" if all(value for key,value in checks.items() if key!="crashReports") and checks["crashReports"]==0 else "FAIL"
           report={"status":status,"launchExit":LAUNCH_EXIT,"checks":checks,"log":"minecraft/logs/latest.log"}
           pathlib.Path("test-harness/runtime/client-report.json").write_text(json.dumps(report,indent=2))
           print(json.dumps(report,indent=2))
