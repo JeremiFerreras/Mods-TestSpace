@@ -59,13 +59,25 @@ Las dependencias descubiertas durante las pruebas se registran en `config/test-p
 
 ## Auditoría de carpetas
 
-La auditoría actual de `main` contiene 102 JAR, sin C2ME y sin JAR fuera de las tres carpetas de lado:
+La auditoría actual de `main` contiene 107 JAR, sin C2ME y sin JAR fuera de las tres carpetas de lado:
 
 - `Mods Cliente solo + con librerias`: 8 mods.
-- `Mods de SERVER, Con librerias`: 22 mods.
-- `Mods Server + Cliente (con librerias)`: 72 mods.
+- `Mods de SERVER, Con librerias`: 23 mods.
+- `Mods Server + Cliente (con librerias)`: 76 mods.
 
 C2ME fue retirado por riesgos de compatibilidad futura. Rhenium permanece como servidor-only y ThreadTweak como mod común. Formations y sus addons se conservan en la colección común para el servidor, pero se excluyen del staging del cliente porque su metadata actual declara el cliente como no soportado.
+
+## Prueba de carga de chunks
+
+El workflow `.github/workflows/neoforge-chunk-load-smoke.yml` ejecuta una prueba separada del arranque normal:
+
+1. inicia un servidor NeoForge con los JAR de `main`;
+2. usa Chunky para generar un cuadrado pequeño alrededor de `0,0`;
+3. consulta `spark tps` y `chunky progress` cada 5 segundos;
+4. mide RAM, TPS, progreso, WARN/ERROR y fallos críticos;
+5. guarda `chunk-report.json`, `memory.csv` y los logs completos.
+
+El radio predeterminado es de 128 bloques y se puede cambiar al lanzar el workflow manualmente. La prueba no pretende sustituir una generación masiva: sirve para detectar si la carga/generación normal de chunks provoca caídas de TPS, errores de mods o consumo excesivo de memoria.
 
 ## Cobertura funcional
 
