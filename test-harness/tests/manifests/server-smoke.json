@@ -1,0 +1,17 @@
+{
+  "name": "server-smoke",
+  "description": "Arranque y comprobaciones minimas del servidor dedicado.",
+  "checks": [
+    "NeoForge inicia sin ModLoadingException.",
+    "El servidor llega al mensaje Done.",
+    "No aparecen errores criticos durante el arranque.",
+    "La memoria privada permanece por debajo de 3584 MB fuera de generacion masiva de chunks.",
+    "El servidor conserva 20 TPS en carga normal."
+  ],
+  "futureCommands": [
+    "seed",
+    "list",
+    "gamerule doMobSpawning true",
+    "save-all flush"
+  ]
+}
