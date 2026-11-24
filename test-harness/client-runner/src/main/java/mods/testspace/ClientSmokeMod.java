@@ -15,6 +15,7 @@ public final class ClientSmokeMod {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static boolean connectionRequested;
     private static boolean tickObserved;
+    private static boolean worldReadyObserved;
 
     public ClientSmokeMod() {
         NeoForge.EVENT_BUS.addListener(ClientSmokeMod::onClientTick);
@@ -27,7 +28,14 @@ public final class ClientSmokeMod {
             tickObserved = true;
             LOGGER.info("[testspace] client tick active; initial screen={}", client.screen);
         }
-        if (connectionRequested || client.level != null || client.screen == null || client.screen instanceof ConnectScreen) {
+        if (client.level != null) {
+            if (!worldReadyObserved) {
+                worldReadyObserved = true;
+                LOGGER.info("[testspace] client world ready; graphical smoke actions may begin");
+            }
+            return;
+        }
+        if (connectionRequested || client.screen == null || client.screen instanceof ConnectScreen) {
             return;
         }
 
