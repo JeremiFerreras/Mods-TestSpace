@@ -275,6 +275,11 @@ jobs:
             import -window root "$RUNTIME/client-root.png" 2>/dev/null || true
           fi
 
+          functional_result=0
+          python3 "$CLIENT/../tests/functional_smoke.py" client "$RUNTIME/server-console.log" \
+            "$RUNTIME/functional-client.json" "$CLIENT/run" || functional_result=$?
+          import -window root "$RUNTIME/client-after-functional.png" 2>/dev/null || true
+
           if [ -f "$CLIENT/run/logs/latest.log" ]; then
             cp "$CLIENT/run/logs/latest.log" "$RUNTIME/client-latest.log"
           fi
@@ -346,6 +351,8 @@ jobs:
           if status != "PASS":
               raise SystemExit(1)
           PY
+          report_result=$?
+          test "$report_result" -eq 0 && test "$functional_result" -eq 0
 
       - name: Upload client logs, screenshots, and report
         if: always()
@@ -354,6 +361,7 @@ jobs:
           name: neoforge-client-smoke-results
           path: |
             test-harness/runtime/client-report.json
+            test-harness/runtime/functional-client.json
             test-harness/runtime/client-console.log
             test-harness/runtime/client-latest.log
             test-harness/runtime/client-*.png

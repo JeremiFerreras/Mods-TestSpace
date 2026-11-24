@@ -38,6 +38,7 @@ public final class ClientSmokeMod {
             LOGGER.info("[testspace] client tick active; initial screen={}", client.screen);
         }
         if (client.level != null) {
+            FunctionalClientProbes.tick(client);
             if (!worldReadyObserved) {
                 worldReadyObserved = true;
                 LOGGER.info("[testspace] client world ready; graphical smoke actions may begin");

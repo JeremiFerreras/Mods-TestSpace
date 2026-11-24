@@ -120,6 +120,8 @@ jobs:
           done
           printf 'spark tps\n' >&3
           sleep 5
+          functional_result=0
+          python3 ../../tests/functional_smoke.py server server.log ../functional-server.json || functional_result=$?
           printf 'stop\n' >&3
           wait "$WRAPPER_PID" || true
           if grep -Eq 'ModLoadingException|Errors during loading|Exception in server tick loop|OutOfMemoryError' server.log; then
@@ -164,6 +166,7 @@ jobs:
           if report["status"] != "PASS":
               raise SystemExit(1)
           PY
+          exit "$functional_result"
       - name: Upload server logs and report
         if: always()
         uses: actions/upload-artifact@v4
@@ -173,5 +176,6 @@ jobs:
             test-harness/runtime/server/server.log
             test-harness/runtime/server/memory.csv
             test-harness/runtime/report.json
+            test-harness/runtime/functional-server.json
             test-harness/runtime/server/logs/
           if-no-files-found: warn

@@ -1,0 +1,135 @@
+package mods.testspace;
+
+import com.mojang.logging.LogUtils;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.Locale;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import org.slf4j.Logger;
+
+/** Executes test inputs on the render thread of the dedicated smoke client. */
+final class FunctionalClientProbes {
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final Path REQUEST = Path.of("functional-request.txt");
+    private static String[] request;
+    private static int age;
+    private static boolean inputSent;
+
+    private FunctionalClientProbes() {}
+
+    static void tick(Minecraft client) {
+        if (client.player == null || client.level == null || client.gameMode == null) {
+            return;
+        }
+        try {
+            if (Files.exists(REQUEST)) {
+                request = Files.readString(REQUEST).strip().split("\\s+");
+                Files.delete(REQUEST);
+                age = 0;
+                inputSent = false;
+            }
+            if (request != null) {
+                age++;
+                if (age > 200) {
+                    finish(false, "timed out waiting for " + request[1]);
+                    return;
+                }
+                run(client);
+            }
+        } catch (IOException | RuntimeException error) {
+            if (request != null) {
+                finish(false, error.toString());
+            }
+            LOGGER.error("[testspace] functional client input failed", error);
+        }
+    }
+
+    private static void run(Minecraft client) {
+        switch (request[1]) {
+            case "close" -> {
+                client.player.closeContainer();
+                client.setScreen(null);
+                finish(true, "screen closed");
+            }
+            case "chest" -> {
+                if (screenContains(client, "ironchest")) {
+                    finish(true, client.screen.getClass().getName());
+                } else if (retryInput()) {
+                    BlockPos target = position();
+                    client.gameMode.useItemOn(client.player, InteractionHand.MAIN_HAND,
+                        new BlockHitResult(Vec3.atCenterOf(target), Direction.WEST, target, false));
+                }
+            }
+            case "chop" -> {
+                BlockPos target = position();
+                if (client.level.getBlockState(target.above(3)).isAir() && inputSent) {
+                    client.gameMode.stopDestroyBlock();
+                    finish(true, "upper tree block disappeared");
+                } else if (client.gameMode.isDestroying()) {
+                    client.gameMode.continueDestroyBlock(target, Direction.WEST);
+                } else if (retryInput() && !client.level.getBlockState(target).isAir()) {
+                    client.gameMode.startDestroyBlock(target, Direction.WEST);
+                    inputSent = true;
+                }
+            }
+            case "equip" -> {
+                var key = BuiltInRegistries.ITEM.getKey(client.player.getMainHandItem().getItem());
+                if (key.toString().equals("artifacts:power_glove")) {
+                    client.gameMode.useItem(client.player, InteractionHand.MAIN_HAND);
+                    finish(true, "sent use-item input");
+                }
+            }
+            case "corpse" -> {
+                if (screenContains(client, "corpse")) {
+                    finish(true, client.screen.getClass().getName());
+                } else if (retryInput()) {
+                    client.level.getEntities(client.player, client.player.getBoundingBox().inflate(4),
+                        entity -> BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString().equals("corpse:corpse"))
+                        .stream().min(Comparator.comparingDouble(entity -> entity.distanceToSqr(client.player)))
+                        .ifPresent(entity -> client.gameMode.interact(client.player, entity, InteractionHand.MAIN_HAND));
+                }
+            }
+            case "transfer" -> {
+                if (screenContains(client, "corpse")) {
+                    for (var child : client.screen.children()) {
+                        if (child instanceof AbstractButton button && button.active
+                            && button.getMessage().getString().toLowerCase(Locale.ROOT).contains("transfer")) {
+                            button.onPress();
+                            finish(true, "pressed corpse transfer button");
+                            break;
+                        }
+                    }
+                }
+            }
+            default -> finish(false, "unknown action " + request[1]);
+        }
+    }
+
+    private static BlockPos position() {
+        return new BlockPos(Integer.parseInt(request[2]), Integer.parseInt(request[3]),
+            Integer.parseInt(request[4]));
+    }
+
+    private static boolean retryInput() {
+        return age % 12 == 1;
+    }
+
+    private static boolean screenContains(Minecraft client, String namespace) {
+        return client.screen != null
+            && client.screen.getClass().getName().toLowerCase(Locale.ROOT).contains(namespace);
+    }
+
+    private static void finish(boolean success, String detail) {
+        LOGGER.info("[testspace] functional {} {} {}", request[0], success ? "OK" : "FAIL", detail);
+        request = null;
+    }
+}
