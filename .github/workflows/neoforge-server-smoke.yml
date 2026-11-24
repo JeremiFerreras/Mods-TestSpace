@@ -55,7 +55,7 @@ jobs:
           WRAPPER_PID=$!
           exec 3>server.in
           cleanup() {
-            printf 'stop\n' >&3 || true
+            if kill -0 "$WRAPPER_PID" 2>/dev/null; then printf 'stop\n' >&3 || true; fi
             exec 3>&- || true
             wait "$WRAPPER_PID" || true
             rm -f server.in
@@ -63,7 +63,7 @@ jobs:
           trap cleanup EXIT
           for i in $(seq 1 180); do
             if grep -q 'Done (' server.log; then break; fi
-            if grep -Eq 'ModLoadingException|Errors during loading|Exception in server tick loop|OutOfMemoryError' server.log; then
+            if grep -REq 'ModLoadingException|Errors during loading|Exception in server tick loop|OutOfMemoryError' server.log logs/debug.log 2>/dev/null; then
               tail -n 250 server.log
               exit 1
             fi
@@ -100,7 +100,8 @@ jobs:
           python3 - <<'PY'
           import json, re
           from pathlib import Path
-          log = Path("server.log").read_text(errors="replace")
+          log_path = Path("logs/debug.log") if Path("logs/debug.log").exists() else Path("server.log")
+          log = log_path.read_text(errors="replace")
           rows = []
           for line in Path("memory.csv").read_text().splitlines()[1:]:
               parts = line.split(",")
@@ -121,7 +122,9 @@ jobs:
               "minTps": min(tps) if tps else None,
               "averageTps": round(sum(tps) / len(tps), 3) if tps else None,
               "doneReached": "Done (" in log,
-              "cantKeepUpCount": log.count("Can't keep up!")
+              "cantKeepUpCount": log.count("Can't keep up!"),
+              "mixinClassVersionWarnings": log.count("Class version 65 required"),
+              "analysisLog": str(log_path)
           }
           if report["maxRssMb"] is not None and report["maxRssMb"] > 3584:
               report["status"] = "FAIL"
