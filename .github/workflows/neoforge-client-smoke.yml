@@ -68,6 +68,9 @@ jobs:
           mkdir -p "$CLIENT/run/mods" "$CLIENT/run/screenshots" "$PWD/test-harness/runtime"
           cp "01 - CLIENTE (solo cliente)"/*.jar "$CLIENT/run/mods/"
           cp "03 - AMBOS (cliente y servidor)"/*.jar "$CLIENT/run/mods/"
+          # Connectivity requires Cupboard on the client too; the current collection
+          # still stores that dependency under the server-only folder.
+          cp "02 - SERVIDOR (solo servidor)"/cupboard-*.jar "$CLIENT/run/mods/"
           printf '%s\n' "Staged client mods:" 
           find "$CLIENT/run/mods" -maxdepth 1 -type f -name '*.jar' -printf '  %f\n' | sort
 
