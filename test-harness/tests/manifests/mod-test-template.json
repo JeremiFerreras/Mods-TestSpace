@@ -1,0 +1,16 @@
+{
+  "name": "replace-with-mod-name",
+  "side": "server|client|both",
+  "version": "1.21.1",
+  "setup": [
+    "Describe aqui como preparar el mundo o los objetos."
+  ],
+  "checks": [
+    "Describe el resultado esperado."
+  ],
+  "failureSignals": [
+    "Crash",
+    "Exception",
+    "Missing registry entry"
+  ]
+}
