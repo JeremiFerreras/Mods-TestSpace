@@ -3,7 +3,7 @@ name: NeoForge chunk-load stress test
 on:
   push:
     branches:
-      - main
+      - test/dynamic-trees-scalablelux
   workflow_dispatch:
     inputs:
       radius_blocks:
@@ -46,6 +46,92 @@ jobs:
           BOTH_MODS_SOURCE=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["folders"]["both"])')
           cp "$SERVER_MODS_SOURCE"/*.jar "$SERVER/mods/"
           cp "$BOTH_MODS_SOURCE"/*.jar "$SERVER/mods/"
+          DT=$(find "$SERVER/mods" -maxdepth 1 -name 'dynamictrees-neoforge-1.21.1-1.7.2.jar' -print)
+          test -n "$DT"
+          printf '%s  %s\n' ef94737b99e68a0b489b56f901fcc71a3ac8e7a16e3a22ac8413c5f66df566f0 "$DT" | sha256sum -c
+          find "$SERVER/mods" -iname '*scalablelux*.jar' | grep .
+          cat > /tmp/Patch.java <<'JAVA'
+          import java.nio.file.*;
+          import java.util.zip.*;
+          import jdk.internal.org.objectweb.asm.*;
+          import jdk.internal.org.objectweb.asm.tree.*;
+          
+          class Patch implements Opcodes {
+              static final String soil = "com/dtteam/dynamictrees/block/soil/SoilBlock";
+              static final String helper = soil + "ClientColors";
+              static final String client = "com/dtteam/dynamictrees/event/handler/ClientModEventHandler";
+          
+              static ClassNode read(ZipFile jar, String name) throws Exception {
+                  var node = new ClassNode();
+                  try (var input = jar.getInputStream(jar.getEntry(name + ".class"))) {
+                      new ClassReader(input).accept(node, 0);
+                  }
+                  return node;
+              }
+          
+              static byte[] write(ClassNode node) {
+                  var writer = new ClassWriter(0);
+                  node.accept(writer);
+                  return writer.toByteArray();
+              }
+          
+              public static void main(String[] args) throws Exception {
+                  try (var jar = new ZipFile(args[0])) {
+                      var soilClass = read(jar, soil);
+                      var clientClass = read(jar, client);
+                      var color = soilClass.methods.stream().filter(method ->
+                          method.name.equals("colorMultiplier") &&
+                          method.desc.startsWith("(Lnet/minecraft/client/color/block/BlockColors;")
+                      ).reduce((first, second) -> { throw new IllegalStateException("Ambiguous color method"); }).orElseThrow();
+                      String original = color.desc;
+                      String moved = "(L" + soil + ";" + original.substring(1);
+                      int redirects = 0;
+                      for (var method : clientClass.methods) {
+                          for (var instruction : method.instructions) {
+                              if (instruction instanceof MethodInsnNode call && call.owner.equals(soil)
+                                  && call.name.equals(color.name) && call.desc.equals(original)) {
+                                  call.owner = helper;
+                                  call.desc = moved;
+                                  call.setOpcode(INVOKESTATIC);
+                                  redirects++;
+                              }
+                          }
+                      }
+                      if (redirects != 1 || jar.getEntry(helper + ".class") != null)
+                          throw new IllegalStateException("Unexpected Dynamic Trees build");
+          
+                      // The receiver stays in local slot zero when it becomes the first static argument.
+                      soilClass.methods.remove(color);
+                      color.access |= ACC_STATIC;
+                      color.desc = moved;
+                      var colors = new ClassNode();
+                      colors.version = soilClass.version;
+                      colors.name = helper;
+                      colors.superName = "java/lang/Object";
+                      colors.access = ACC_PUBLIC | ACC_FINAL | ACC_SUPER;
+                      colors.methods.add(color);
+          
+                      try (var out = new ZipOutputStream(Files.newOutputStream(Path.of(args[1])))) {
+                          var entries = jar.entries();
+                          while (entries.hasMoreElements()) {
+                              var entry = entries.nextElement();
+                              var name = entry.getName();
+                              out.putNextEntry(new ZipEntry(name));
+                              if (name.equals(soil + ".class")) out.write(write(soilClass));
+                              else if (name.equals(client + ".class")) out.write(write(clientClass));
+                              else try (var input = jar.getInputStream(entry)) { input.transferTo(out); }
+                              out.closeEntry();
+                          }
+                          out.putNextEntry(new ZipEntry(helper + ".class"));
+                          out.write(write(colors));
+                          out.closeEntry();
+                      }
+                  }
+              }
+          }
+          JAVA
+          java --add-exports java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED --add-exports java.base/jdk.internal.org.objectweb.asm.tree=ALL-UNNAMED /tmp/Patch.java "$DT" "$DT.patched"
+          mv "$DT.patched" "$DT"
           python3 - <<'PY'
           import json
           import shutil
@@ -134,7 +220,7 @@ jobs:
           echo 'timestamp,rss_mb,java_pid' > memory.csv
           printf 'chunky world minecraft:overworld\n' >&3
           printf 'chunky shape square\n' >&3
-          printf 'chunky center 0 0\n' >&3
+          printf 'chunky center 4096 4096\n' >&3
           printf 'chunky radius %s\n' "$RADIUS_BLOCKS" >&3
           printf 'chunky start\n' >&3
 
@@ -147,7 +233,7 @@ jobs:
               RSS_MB=$((RSS_KB / 1024))
               echo "$(date -u +%FT%TZ),$RSS_MB,$JAVA_PID" >> memory.csv
             fi
-            if grep -Eiq 'OutOfMemoryError|Exception in server tick loop|ModLoadingException|Errors during loading|NoClassDefFoundError|NoSuchMethodError' server.log logs/debug.log 2>/dev/null; then
+            if grep -Eiq 'Attempted to load class.*invalid dist DEDICATED_SERVER|OutOfMemoryError|Exception in server tick loop|ModLoadingException|Errors during loading|NoClassDefFoundError|NoSuchMethodError' server.log logs/debug.log 2>/dev/null; then
               echo 'Critical error detected during chunk generation'
               tail -n 300 server.log
               exit 1
@@ -161,7 +247,7 @@ jobs:
           printf 'stop\n' >&3
           wait "$WRAPPER_PID" || true
 
-          if grep -Eiq 'OutOfMemoryError|Exception in server tick loop|ModLoadingException|Errors during loading|NoClassDefFoundError|NoSuchMethodError' server.log logs/debug.log; then
+          if grep -Eiq 'Attempted to load class.*invalid dist DEDICATED_SERVER|OutOfMemoryError|Exception in server tick loop|ModLoadingException|Errors during loading|NoClassDefFoundError|NoSuchMethodError' server.log logs/debug.log; then
             echo 'Critical error detected after chunk generation'
             tail -n 300 server.log
             exit 1
