@@ -15,6 +15,11 @@
     "serverOnly": "02 - SERVIDOR (solo servidor)",
     "both": "03 - AMBOS (cliente y servidor)"
   },
+  "clientExcludedMods": [
+    "formations-*.jar",
+    "formationsnether-*.jar",
+    "formationsoverworld-*.jar"
+  ],
   "client": {
     "launcher": "PrismLauncher",
     "instanceName": "Mods-TestSpace NeoForge 1.21.1"
