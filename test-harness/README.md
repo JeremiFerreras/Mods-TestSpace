@@ -59,11 +59,11 @@ Las dependencias descubiertas durante las pruebas se registran en `config/test-p
 
 ## Auditoría de carpetas
 
-La auditoría actual de `main` contiene 107 JAR, sin C2ME y sin JAR fuera de las tres carpetas de lado:
+La auditoría actual de `main` contiene 114 JAR, sin C2ME y sin JAR fuera de las tres carpetas de lado:
 
 - `Mods Cliente solo + con librerias`: 8 mods.
-- `Mods de SERVER, Con librerias`: 23 mods.
-- `Mods Server + Cliente (con librerias)`: 76 mods.
+- `Mods de SERVER, Con librerias`: 25 mods.
+- `Mods Server + Cliente (con librerias)`: 81 mods.
 
 C2ME fue retirado por riesgos de compatibilidad futura. Rhenium permanece como servidor-only y ThreadTweak como mod común. Formations y sus addons se conservan en la colección común para el servidor, pero se excluyen del staging del cliente porque su metadata actual declara el cliente como no soportado.
 
