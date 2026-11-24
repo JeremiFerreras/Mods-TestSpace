@@ -1,0 +1,164 @@
+name: NeoForge server smoke test
+
+on:
+  push:
+    branches:
+      - test-harness
+  workflow_dispatch:
+
+jobs:
+  server-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Sync mod folders from main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main --depth=1
+          git checkout origin/main -- \
+            "Mods Cliente solo + con librerias" \
+            "Mods de SERVER, Con librerias" \
+            "Mods Server + Cliente (con librerias)"
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build NeoForge test server
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["neoforgeVersion"])')
+          SERVER="test-harness/runtime/server"
+          mkdir -p "$SERVER/mods" "$SERVER/logs" "test-harness/runtime/cache"
+          SERVER_MODS_SOURCE=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["folders"]["serverOnly"])')
+          BOTH_MODS_SOURCE=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["folders"]["both"])')
+          cp "$SERVER_MODS_SOURCE"/*.jar "$SERVER/mods/"
+          cp "$BOTH_MODS_SOURCE"/*.jar "$SERVER/mods/"
+          EXTRA_NAME=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["extraDependencies"][0]["name"])')
+          EXTRA_URL=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["extraDependencies"][0]["url"])')
+          EXTRA_PATH="$PWD/test-harness/runtime/cache/$EXTRA_NAME"
+          curl --fail --location --retry 3 "$EXTRA_URL" -o "$EXTRA_PATH"
+          cp "$EXTRA_PATH" "$SERVER/mods/"
+          INSTALLER="test-harness/runtime/cache/neoforge-$VERSION-installer.jar"
+          curl --fail --location --retry 3 "https://maven.neoforged.net/releases/net/neoforged/neoforge/$VERSION/neoforge-$VERSION-installer.jar" -o "$INSTALLER"
+          (cd "$SERVER" && java -jar "../../../$INSTALLER" --installServer)
+          printf '%s\n' '-Xms2G' '-Xmx4G' '-XX:+UseG1GC' '-XX:+ParallelRefProcEnabled' '-XX:MaxGCPauseMillis=200' '-XX:+HeapDumpOnOutOfMemoryError' '-XX:HeapDumpPath=logs' > "$SERVER/user_jvm_args.txt"
+          printf 'eula=true\n' > "$SERVER/eula.txt"
+          cat > "$SERVER/server.properties" <<'PROPERTIES'
+          motd=Mods-TestSpace CI smoke test
+          gamemode=creative
+          difficulty=normal
+          level-name=test-world
+          view-distance=8
+          simulation-distance=8
+          max-players=8
+          online-mode=false
+          enable-command-block=true
+          sync-chunk-writes=false
+          PROPERTIES
+          test -f "$SERVER/run.sh"
+      - name: Start server and collect TPS and memory
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd test-harness/runtime/server
+          mkfifo server.in
+          ./run.sh nogui < server.in > server.log 2>&1 &
+          WRAPPER_PID=$!
+          exec 3>server.in
+          cleanup() {
+            if kill -0 "$WRAPPER_PID" 2>/dev/null; then printf 'stop\n' >&3 || true; fi
+            exec 3>&- || true
+            wait "$WRAPPER_PID" || true
+            rm -f server.in
+          }
+          trap cleanup EXIT
+          for i in $(seq 1 180); do
+            if grep -q 'Done (' server.log; then break; fi
+            if grep -REq 'ModLoadingException|Errors during loading|Exception in server tick loop|OutOfMemoryError' server.log logs/debug.log 2>/dev/null; then
+              tail -n 250 server.log
+              exit 1
+            fi
+            if ! kill -0 "$WRAPPER_PID" 2>/dev/null; then
+              tail -n 250 server.log
+              exit 1
+            fi
+            sleep 1
+          done
+          if ! grep -q 'Done (' server.log; then
+            echo 'NeoForge did not reach Done within 180 seconds'
+            tail -n 250 server.log
+            exit 1
+          fi
+          echo 'timestamp,rss_mb,java_pid' > memory.csv
+          for i in $(seq 1 12); do
+            JAVA_PID=$(pgrep -P "$WRAPPER_PID" -f '[j]ava' | head -n 1 || true)
+            if [ -n "$JAVA_PID" ] && [ -r "/proc/$JAVA_PID/status" ]; then
+              RSS_KB=$(awk '/VmRSS:/ {print $2}' "/proc/$JAVA_PID/status")
+              RSS_MB=$((RSS_KB / 1024))
+              echo "$(date -u +%FT%TZ),$RSS_MB,$JAVA_PID" >> memory.csv
+            fi
+            sleep 5
+          done
+          printf 'spark tps\n' >&3
+          sleep 5
+          printf 'stop\n' >&3
+          wait "$WRAPPER_PID" || true
+          if grep -Eq 'ModLoadingException|Errors during loading|Exception in server tick loop|OutOfMemoryError' server.log; then
+            echo 'Critical error detected in server log'
+            tail -n 250 server.log
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json, re
+          from pathlib import Path
+          log_path = Path("logs/debug.log") if Path("logs/debug.log").exists() else Path("server.log")
+          log = log_path.read_text(errors="replace")
+          rows = []
+          for line in Path("memory.csv").read_text().splitlines()[1:]:
+              parts = line.split(",")
+              if len(parts) >= 3:
+                  rows.append(float(parts[1]))
+          tps = []
+          for line in log.splitlines():
+              if "[⚡]" in line and "*" in line:
+                  tps.extend(float(x) for x in re.findall(r"\*(\d+(?:\.\d+)?)", line))
+          report = {
+              "status": "PASS",
+              "memorySamples": len(rows),
+              "maxRssMb": max(rows) if rows else None,
+              "averageRssMb": round(sum(rows) / len(rows), 1) if rows else None,
+              "memoryLimitMb": 3584,
+              "tpsValues": tps,
+              "minTps": min(tps) if tps else None,
+              "averageTps": round(sum(tps) / len(tps), 3) if tps else None,
+              "doneReached": "Done (" in log,
+              "cantKeepUpCount": log.count("Can't keep up!"),
+              "mixinClassVersionWarnings": log.count("Class version 65 required"),
+              "analysisLog": str(log_path)
+          }
+          if report["maxRssMb"] is not None and report["maxRssMb"] > 3584:
+              report["status"] = "FAIL"
+          if not tps:
+              report["status"] = "TPS_NOT_MEASURED"
+          Path("../report.json").write_text(json.dumps(report, indent=2))
+          print(json.dumps(report, indent=2))
+          if report["status"] != "PASS":
+              raise SystemExit(1)
+          PY
+      - name: Upload server logs and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neoforge-server-smoke-results
+          path: |
+            test-harness/runtime/server/server.log
+            test-harness/runtime/server/memory.csv
+            test-harness/runtime/report.json
+            test-harness/runtime/server/logs/
+          if-no-files-found: warn
