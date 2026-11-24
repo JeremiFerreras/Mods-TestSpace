@@ -53,11 +53,24 @@ jobs:
           BOTH_MODS_SOURCE=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["folders"]["both"])')
           cp "$SERVER_MODS_SOURCE"/*.jar "$SERVER/mods/"
           cp "$BOTH_MODS_SOURCE"/*.jar "$SERVER/mods/"
-          EXTRA_NAME=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["extraDependencies"][0]["name"])')
-          EXTRA_URL=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["extraDependencies"][0]["url"])')
-          EXTRA_PATH="$PWD/test-harness/runtime/cache/$EXTRA_NAME"
-          curl --fail --location --retry 3 "$EXTRA_URL" -o "$EXTRA_PATH"
-          cp "$EXTRA_PATH" "$SERVER/mods/"
+          python3 - <<'PY'
+          import json
+          import shutil
+          import subprocess
+          from pathlib import Path
+
+          profile = json.loads(Path("test-harness/config/test-profile.json").read_text())
+          cache = Path("test-harness/runtime/cache")
+          target = Path("test-harness/runtime/server/mods")
+          for dependency in profile.get("extraDependencies", []):
+              destination = cache / dependency["name"]
+              subprocess.run([
+                  "curl", "--fail", "--location", "--retry", "3",
+                  dependency["url"], "-o", str(destination)
+              ], check=True)
+              if "server" in dependency.get("sides", []):
+                  shutil.copy2(destination, target / dependency["name"])
+          PY
           INSTALLER="$PWD/test-harness/runtime/cache/neoforge-$VERSION-installer.jar"
           curl --fail --location --retry 3 "https://maven.neoforged.net/releases/net/neoforged/neoforge/$VERSION/neoforge-$VERSION-installer.jar" -o "$INSTALLER"
           (cd "$SERVER" && java -jar "$INSTALLER" --installServer)
@@ -100,8 +113,18 @@ jobs:
                       continue
                   shutil.copy2(mod, destination / mod.name)
           PY
-          EXTRA_NAME=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["extraDependencies"][0]["name"])')
-          cp "$PWD/test-harness/runtime/cache/$EXTRA_NAME" "$CLIENT/run/mods/"
+          python3 - <<'PY'
+          import json
+          import shutil
+          from pathlib import Path
+
+          profile = json.loads(Path("test-harness/config/test-profile.json").read_text())
+          cache = Path("test-harness/runtime/cache")
+          target = Path("test-harness/client-runner/run/mods")
+          for dependency in profile.get("extraDependencies", []):
+              if "client" in dependency.get("sides", []):
+                  shutil.copy2(cache / dependency["name"], target / dependency["name"])
+          PY
           # Connectivity requires Cupboard on the client too; the current collection
           # still stores that dependency under the server-only folder.
           SERVER_MODS_SOURCE=$(python3 -c 'import json; print(json.load(open("test-harness/config/test-profile.json"))["folders"]["serverOnly"])')
