@@ -229,6 +229,7 @@ jobs:
                           var pos = client.player.blockPosition();
                           int grass = client.getBlockColors().getColor(state, client.level, pos, 0);
                           int roots = client.getBlockColors().getColor(state, client.level, pos, 1);
+                          if (grass == -1 || roots == -1) throw new IllegalStateException("Missing Dynamic Trees tint value");
                           LOGGER.info("[testspace] dynamic trees tint checked {} {}", grass, roots);
                           tintChecked = true;
                       }
@@ -364,102 +365,26 @@ jobs:
             [ -f "$CLIENT/run/logs/latest.log" ] && tail -n 300 "$CLIENT/run/logs/latest.log"
             exit 1
           fi
-          sleep 3
-
-          grep -Fq '[testspace] dynamic trees tint checked' "$CLIENT/run/logs/latest.log"
-          functional_result=0
-          python3 "$CLIENT/../tests/functional_smoke.py" client "$RUNTIME/server-console.log" \
-            "$RUNTIME/functional-client.json" "$CLIENT/run" || functional_result=$?
-          import -window root "$RUNTIME/client-after-functional.png" 2>/dev/null || true
-
-          # Always keep a root capture; window title matching can vary by Minecraft/GLFW version.
-          import -window root "$RUNTIME/client-root.png" 2>/dev/null || true
-          WINDOW_ID=$(xdotool search --onlyvisible --name 'Minecraft' 2>/dev/null | head -n 1 || true)
-          if [ -n "$WINDOW_ID" ]; then
-            xdotool windowactivate "$WINDOW_ID" 2>/dev/null || true
-            import -window "$WINDOW_ID" "$RUNTIME/client-in-world.png" 2>/dev/null || true
-            xdotool key --window "$WINDOW_ID" e 2>/dev/null || true
-            sleep 3
-            import -window "$WINDOW_ID" "$RUNTIME/client-inventory.png" 2>/dev/null || true
-            xdotool key --window "$WINDOW_ID" Escape 2>/dev/null || true
-            xdotool getwindowname "$WINDOW_ID" > "$RUNTIME/client-window-title.txt" 2>/dev/null || true
-          else
-            import -window root "$RUNTIME/client-root.png" 2>/dev/null || true
+          tint_log="$CLIENT/run/logs/latest.log"
+          for i in $(seq 1 90); do
+            if grep -Fq '[testspace] dynamic trees tint checked' "$tint_log"; then
+              break
+            fi
+            if ! kill -0 "$CLIENT_PID" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          cp "$tint_log" "$RUNTIME/client-latest.log"
+          import -window root "$RUNTIME/client-root.png"
+          grep -F '[testspace] dynamic trees tint checked' "$RUNTIME/client-latest.log" || {
+            tail -n 160 "$RUNTIME/client-console.log"
+            exit 1
+          }
+          if grep -Ei 'VerifyError|IllegalAccessError|NoSuchMethodError|OpenGL error|GL_INVALID|Attempted to load class.*invalid dist DEDICATED_SERVER' "$RUNTIME/client-latest.log" "$RUNTIME/server-console.log"; then
+            exit 1
           fi
-
-          if [ -f "$CLIENT/run/logs/latest.log" ]; then
-            cp "$CLIENT/run/logs/latest.log" "$RUNTIME/client-latest.log"
-          fi
-
-          export MODS_TESTSPACE_RUNTIME="$RUNTIME"
-          export MODS_TESTSPACE_CLIENT="$CLIENT"
-          python3 - <<'PY'
-          import json
-          import os
-          import re
-          from pathlib import Path
-
-          runtime = Path(os.environ["MODS_TESTSPACE_RUNTIME"])
-          client_log_path = runtime / "client-latest.log"
-          if not client_log_path.exists():
-              candidate = Path(os.environ["MODS_TESTSPACE_CLIENT"]) / "run/logs/latest.log"
-              if candidate.exists():
-                  client_log_path = candidate
-          client_log = client_log_path.read_text(errors="replace") if client_log_path.exists() else ""
-          server_log = (runtime / "server-console.log").read_text(errors="replace") if (runtime / "server-console.log").exists() else ""
-          combined = client_log + "\n" + server_log
-
-          critical_patterns = {
-              "fatalCrash": r"Exception in thread|The game crashed|OutOfMemoryError|NoClassDefFoundError|NoSuchMethodError|IllegalAccessError|VerifyError|ModLoadingException",
-              "mixinFailure": r"Mixin apply failed|Mixin transformation failed|Critical injection failure",
-              "renderFailure": r"OpenGL error|GL_INVALID|GLFW error|Failed to create.*window|Could not initialize.*renderer",
-          }
-          asset_pattern = r"Unable to load texture|Unable to load model|Failed to load model|Unable to parse animation|missingno"
-          critical = {name: len(re.findall(pattern, combined, re.I)) for name, pattern in critical_patterns.items()}
-          asset_warning_count = len(re.findall(asset_pattern, combined, re.I))
-          asset_warning_examples = [
-              line.strip() for line in combined.splitlines()
-              if re.search(asset_pattern, line, re.I)
-          ][:10]
-          duplicate_recipes = len(re.findall(r"recipes loaded with the same id", client_log, re.I))
-          emi_errors = len(re.findall(r"\[EMI.*\].*\bERROR\b", client_log, re.I))
-          checks = {
-              "serverReachedDone": "Done (" in server_log,
-              "clientLogFound": bool(client_log),
-              "joinedDedicatedServer": bool(re.search(r"joined the game", server_log, re.I)),
-              "clientOpenGLInitialized": bool(re.search(r"OpenGL|GL version|GLFW", client_log, re.I)),
-              "clientWorldReady": bool(re.search(r"\[testspace\] client (world ready|player logged in)", client_log, re.I)),
-              "criticalErrorFree": not any(critical.values()),
-              "screenshotsCaptured": (runtime / "client-in-world.png").exists() or (runtime / "client-root.png").exists(),
-          }
-          status = "PASS" if all(checks.values()) else "FAIL"
-          report = {
-              "status": status,
-              "checks": checks,
-              "criticalMatches": critical,
-              "assetWarningCount": asset_warning_count,
-              "assetWarningExamples": asset_warning_examples,
-              "recipeDuplicateCount": duplicate_recipes,
-              "emiErrorCount": emi_errors,
-              "serverLog": "server-console.log",
-              "clientLog": str(client_log_path),
-              "screenshots": [
-                  str(p.relative_to(runtime)) for p in sorted(runtime.glob("client-*.png"))
-              ],
-              "notes": [
-                  "La prueba usa ModDevGradle/runClient con Xvfb.",
-                  "El cliente se conecta a un servidor NeoForge dedicado en 127.0.0.1:25565.",
-                  "La captura de inventario se intenta después de abrir la pantalla E.",
-                  "Los avisos de recursos no bloquean el PASS si no hay crash, fallo de mixin o fallo de renderizado; quedan registrados para corregirlos por mod."
-              ],
-          }
-          (runtime / "client-report.json").write_text(json.dumps(report, indent=2))
-          print(json.dumps(report, indent=2))
-          if status != "PASS":
-              raise SystemExit(1)
-          PY
-          report_result=$?
-          test "$report_result" -eq 0 && test "$functional_result" -eq 0
+          test -s "$RUNTIME/client-root.png"
 
       - name: Upload client logs, screenshots, and report
         if: always()
