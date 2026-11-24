@@ -260,6 +260,11 @@ jobs:
           fi
           sleep 3
 
+          functional_result=0
+          python3 "$CLIENT/../tests/functional_smoke.py" client "$RUNTIME/server-console.log" \
+            "$RUNTIME/functional-client.json" "$CLIENT/run" || functional_result=$?
+          import -window root "$RUNTIME/client-after-functional.png" 2>/dev/null || true
+
           # Always keep a root capture; window title matching can vary by Minecraft/GLFW version.
           import -window root "$RUNTIME/client-root.png" 2>/dev/null || true
           WINDOW_ID=$(xdotool search --onlyvisible --name 'Minecraft' 2>/dev/null | head -n 1 || true)
@@ -274,11 +279,6 @@ jobs:
           else
             import -window root "$RUNTIME/client-root.png" 2>/dev/null || true
           fi
-
-          functional_result=0
-          python3 "$CLIENT/../tests/functional_smoke.py" client "$RUNTIME/server-console.log" \
-            "$RUNTIME/functional-client.json" "$CLIENT/run" || functional_result=$?
-          import -window root "$RUNTIME/client-after-functional.png" 2>/dev/null || true
 
           if [ -f "$CLIENT/run/logs/latest.log" ]; then
             cp "$CLIENT/run/logs/latest.log" "$RUNTIME/client-latest.log"

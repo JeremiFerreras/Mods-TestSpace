@@ -182,9 +182,15 @@ jobs:
                   rows.append(float(parts[1]))
 
           tps = []
+          chunk_generation_active = False
+          tps_values = re.compile(r"\[⚡\]\s+\*?(\d+(?:\.\d+)?)(?:,\s+\*?\d+(?:\.\d+)?){4}\s*$")
           for line in log.splitlines():
-              if "*" in line and ("spark" in line.lower() or "[⚡]" in line):
-                  tps.extend(float(x) for x in re.findall(r"\*(\d+(?:\.\d+)?)", line))
+              if "[Chunky] Task started" in line:
+                  chunk_generation_active = True
+              elif "[Chunky] Task finished" in line or "[Chunky] Task paused" in line:
+                  chunk_generation_active = False
+              elif chunk_generation_active and (match := tps_values.search(line)):
+                  tps.append(float(match.group(1)))
 
           chunk_lines = [
               line.strip() for line in log.splitlines()

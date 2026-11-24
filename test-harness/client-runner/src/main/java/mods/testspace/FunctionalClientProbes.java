@@ -8,11 +8,13 @@ import java.util.Comparator;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 
 /** Executes test inputs on the render thread of the dedicated smoke client. */
@@ -56,6 +58,9 @@ final class FunctionalClientProbes {
     }
 
     private static void run(Minecraft client) {
+        if (client.screen instanceof PauseScreen) {
+            client.setScreen(null);
+        }
         switch (request[1]) {
             case "close" -> {
                 client.player.closeContainer();
@@ -65,9 +70,14 @@ final class FunctionalClientProbes {
             case "chest" -> {
                 if (screenContains(client, "ironchest")) {
                     finish(true, client.screen.getClass().getName());
-                } else if (retryInput() && client.screen == null
-                    && client.hitResult instanceof BlockHitResult hit && hit.getBlockPos().equals(position())) {
-                    client.gameMode.useItemOn(client.player, InteractionHand.MAIN_HAND, hit);
+                } else if (retryInput()) {
+                    BlockPos target = position();
+                    if (BuiltInRegistries.BLOCK.getKey(client.level.getBlockState(target).getBlock())
+                        .toString().equals("ironchest:iron_chest")) {
+                        Vec3 face = new Vec3(target.getX() + 0.0625, target.getY() + 0.5, target.getZ() + 0.5);
+                        client.gameMode.useItemOn(client.player, InteractionHand.MAIN_HAND,
+                            new BlockHitResult(face, Direction.WEST, target, false));
+                    }
                 }
             }
             case "chop" -> {
@@ -77,10 +87,9 @@ final class FunctionalClientProbes {
                     client.gameMode.stopDestroyBlock();
                     finish(true, "upper tree block disappeared");
                 } else if (client.gameMode.isDestroying()) {
-                    client.options.keyAttack.setDown(true);
+                    client.gameMode.continueDestroyBlock(target, Direction.WEST);
                 } else if (retryInput() && !client.level.getBlockState(target).isAir()) {
                     client.gameMode.startDestroyBlock(target, Direction.WEST);
-                    client.options.keyAttack.setDown(true);
                     inputSent = true;
                 }
             }

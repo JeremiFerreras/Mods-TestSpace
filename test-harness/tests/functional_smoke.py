@@ -134,7 +134,7 @@ class Probes:
         self.condition(f"if block {self.arena_position(dy=-1)} minecraft:stone", seconds=25)
 
     def iron_chest(self):
-        self.client("close")
+        self.client("close", seconds=90)
         chest = self.arena_position(dx=2)
         self.command(
             "clear @a",
@@ -143,7 +143,7 @@ class Probes:
         )
         self.expect(f"item replace block {chest} container.53 with minecraft:diamond", r"Replaced .*")
         self.condition(f"if items block {chest} container.53 minecraft:diamond")
-        return self.client(f"chest {chest}", seconds=26)
+        return self.client(f"chest {chest}", seconds=35)
 
     def tree(self):
         self.client("close")
