@@ -1,0 +1,60 @@
+plugins {
+    id "java"
+    id "net.neoforged.moddev" version "2.0.141"
+}
+
+group = "mods.testspace"
+version = "client-smoke"
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
+}
+
+def neoVersion = providers.gradleProperty("neoforgeVersion").orElse("21.1.265")
+def smokeHost = providers.gradleProperty("smokeHost").orElse("127.0.0.1")
+def smokePort = providers.gradleProperty("smokePort").orElse("25565")
+def runDir = project.file("run")
+
+neoForge {
+    version = neoVersion.get()
+
+    runs {
+        configureEach {
+            gameDirectory = runDir
+            logLevel = org.slf4j.event.Level.DEBUG
+        }
+
+        client {
+            client()
+            programArguments.addAll(
+                "--server", smokeHost.get(),
+                "--port", smokePort.get()
+            )
+        }
+    }
+
+    mods {
+        testspace {
+            sourceSet sourceSets.main
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = "UTF-8"
+}
+
+tasks.register("verifyStagedMods") {
+    doLast {
+        def modsDir = file("run/mods")
+        def mods = fileTree(modsDir).matching { include("*.jar") }.files
+        if (mods.isEmpty()) {
+            throw new GradleException("No hay mods staged en " + modsDir)
+        }
+        println("Mods cliente staged: " + mods.size())
+    }
+}
+
+tasks.named("runClient").configure {
+    dependsOn("verifyStagedMods")
+}
