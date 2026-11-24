@@ -201,7 +201,28 @@ jobs:
           printf 'give @a minecraft:diamond 1\n' >&3
           printf 'give @a minecraft:crafting_table 1\n' >&3
           printf 'say CLIENT_SMOKE_JOINED\n' >&3
-          sleep 8
+
+          world_ready=0
+          for i in $(seq 1 120); do
+            if grep -Eiq '\[testspace\] client world ready' "$CLIENT/run/logs/latest.log" 2>/dev/null; then
+              world_ready=1
+              break
+            fi
+            if grep -Eiq 'The game crashed|OutOfMemoryError|NoClassDefFoundError|NoSuchMethodError|Mixin apply failed|Critical injection failure|Failed to create.*window|Could not initialize.*renderer' "$RUNTIME/client-console.log" "$CLIENT/run/logs/latest.log" 2>/dev/null; then
+              echo 'Critical client startup/rendering error while waiting for world readiness'
+              tail -n 300 "$RUNTIME/client-console.log"
+              [ -f "$CLIENT/run/logs/latest.log" ] && tail -n 300 "$CLIENT/run/logs/latest.log"
+              exit 1
+            fi
+            sleep 1
+          done
+          if [ "$world_ready" -ne 1 ]; then
+            echo 'Client joined, but the client world was not ready within 120 seconds'
+            tail -n 300 "$RUNTIME/client-console.log"
+            [ -f "$CLIENT/run/logs/latest.log" ] && tail -n 300 "$CLIENT/run/logs/latest.log"
+            exit 1
+          fi
+          sleep 3
 
           # Always keep a root capture; window title matching can vary by Minecraft/GLFW version.
           import -window root "$RUNTIME/client-root.png" 2>/dev/null || true
@@ -254,6 +275,7 @@ jobs:
               "clientLogFound": bool(client_log),
               "joinedDedicatedServer": bool(re.search(r"joined the game", server_log, re.I)),
               "clientOpenGLInitialized": bool(re.search(r"OpenGL|GL version|GLFW", client_log, re.I)),
+              "clientWorldReady": bool(re.search(r"\[testspace\] client world ready", client_log, re.I)),
               "criticalErrorFree": not any(critical.values()),
               "screenshotsCaptured": (runtime / "client-in-world.png").exists() or (runtime / "client-root.png").exists(),
           }
