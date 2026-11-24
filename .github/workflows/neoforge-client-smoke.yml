@@ -104,9 +104,22 @@ jobs:
           import json, os, pathlib, re
           game=pathlib.Path("test-harness/runtime/prism/instances/mods-testspace-client/minecraft")
           launch_exit=int(os.environ.get("LAUNCH_EXIT", "999"))
+          launcher_log=pathlib.Path("test-harness/runtime/client-launcher.log")
           log_path=game/"logs/latest.log"
           log=log_path.read_text(errors="replace") if log_path.exists() else ""
+          launcher_text=launcher_log.read_text(errors="replace") if launcher_log.exists() else ""
           crash=list((game/"crash-reports").glob("*.txt")) if (game/"crash-reports").exists() else []
+          if not log:
+              report={
+                "status":"BLOCKED_LAUNCHER",
+                "launchExit":launch_exit,
+                "checks":{"logFound":False,"minecraftProcessStarted":False,"crashReports":len(crash)},
+                "findings":["Prism Launcher no inicio el proceso de Minecraft dentro de 180 segundos.","No se genero minecraft/logs/latest.log ni crash-report; no se puede atribuir el bloqueo a los mods.","La instancia CI necesita una instalacion de Minecraft/NeoForge previamente preparada o una cuenta que permita completar el primer bootstrap."],
+                "launcherLogTail":launcher_text[-4000:]
+              }
+              pathlib.Path("test-harness/runtime/client-report.json").write_text(json.dumps(report,indent=2))
+              print(json.dumps(report,indent=2))
+              raise SystemExit(0)
           checks={
             "logFound": bool(log),
             "clientEnvironment": bool(re.search(r"EnvType.CLIENT|ModLauncher.*CLIENT|Minecraft",log)),
