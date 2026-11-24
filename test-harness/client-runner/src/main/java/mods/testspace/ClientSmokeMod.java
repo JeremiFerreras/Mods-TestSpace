@@ -1,32 +1,39 @@
 package mods.testspace;
 
+import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import org.slf4j.Logger;
 
 @Mod("testspace")
-@EventBusSubscriber(modid = "testspace", value = Dist.CLIENT)
 public final class ClientSmokeMod {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static boolean connectionRequested;
+    private static boolean tickObserved;
 
     public ClientSmokeMod() {
+        NeoForge.EVENT_BUS.addListener(ClientSmokeMod::onClientTick);
+        LOGGER.info("[testspace] client smoke listener registered");
     }
 
-    @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft client = Minecraft.getInstance();
+        if (!tickObserved) {
+            tickObserved = true;
+            LOGGER.info("[testspace] client tick active; initial screen={}", client.screen);
+        }
         if (connectionRequested || client.level != null || !(client.screen instanceof TitleScreen)) {
             return;
         }
 
         connectionRequested = true;
+        LOGGER.info("[testspace] connecting to dedicated smoke server");
         ConnectScreen.startConnecting(
             client.screen,
             client,
