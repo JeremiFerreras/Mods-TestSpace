@@ -1,5 +1,6 @@
 """Short NeoForge functional probes for the disposable CI worlds."""
 import json
+import math
 import os
 import re
 import sys
@@ -83,10 +84,24 @@ class Probes:
         print(name, self.results[name], flush=True)
 
     def mineshaft(self):
-        return self.expect(
-            "place structure bettermineshafts:mineshaft_oak 0 64 0",
-            r"Generated structure .*",
-        )
+        placement = "place structure bettermineshafts:mineshaft_oak 0 64 0"
+        self.condition("if loaded 0 64 0", seconds=20)
+        response = self.command(placement)
+        if "position is not loaded" in response.lower():
+            self.command("forceload add -96 -96 96 96", seconds=80)
+            try:
+                self.condition(
+                    "if loaded -96 64 -96 if loaded -96 64 96 "
+                    "if loaded 96 64 -96 if loaded 96 64 96",
+                    seconds=45,
+                )
+                response = self.command(placement, seconds=35)
+            finally:
+                self.command("forceload remove -96 -96 96 96", seconds=60)
+        result = re.search(r"Generated structure .*", response)
+        if not result:
+            raise AssertionError(response.strip()[-700:])
+        return result.group(0)
 
     def bridge(self):
         return self.expect(
@@ -94,29 +109,56 @@ class Probes:
             r"Loaded template .*",
         )
 
+    def arena_position(self, dx=0, dy=0, dz=0, centered=False):
+        x, y, z = self.arena
+        half = 0.5 if centered else 0
+        return f"{x + dx + half} {y + dy} {z + dz + half}"
+
+    def prepare_arena(self):
+        response = self.command("data get entity @p Pos")
+        pos = re.search(
+            r"entity data:\s*\[\s*(-?[\d.]+)d,\s*(-?[\d.]+)d,\s*(-?[\d.]+)d\]",
+            response,
+        )
+        if not pos:
+            raise AssertionError(f"Could not read player position: {response.strip()[-700:]}")
+        x, y, z = map(float, pos.groups())
+        self.arena = (math.floor(x) // 16 * 16 + 7, min(300, math.floor(y) + 20), math.floor(z) // 16 * 16 + 7)
+        low = self.arena_position(-4, 0, -4)
+        high = self.arena_position(6, 8, 6)
+        self.command(
+            f"fill {low} {high} minecraft:air",
+            f"fill {self.arena_position(-4, -1, -4)} {self.arena_position(6, -1, 6)} minecraft:stone",
+            f"tp @a {self.arena_position(centered=True)}",
+        )
+        self.condition(f"if block {self.arena_position(dy=-1)} minecraft:stone", seconds=25)
+
     def iron_chest(self):
         self.client("close")
+        chest = self.arena_position(dx=2)
         self.command(
             "clear @a",
-            "tp @a 0.5 241 0.5 -90 31",
-            "setblock 2 241 0 ironchest:iron_chest",
+            f"tp @a {self.arena_position(centered=True)} -90 31",
+            f"setblock {chest} ironchest:iron_chest",
         )
-        self.expect("item replace block 2 241 0 container.53 with minecraft:diamond", r"Replaced .*")
-        self.condition("if items block 2 241 0 container.53 minecraft:diamond")
-        return self.client("chest 2 241 0")
+        self.expect(f"item replace block {chest} container.53 with minecraft:diamond", r"Replaced .*")
+        self.condition(f"if items block {chest} container.53 minecraft:diamond")
+        return self.client(f"chest {chest}", seconds=26)
 
     def tree(self):
         self.client("close")
+        trunk = self.arena_position(dx=2, dz=2)
+        top = self.arena_position(dx=2, dy=3, dz=2)
         self.command(
-            "tp @a 0.5 241 2.5 -90 29",
-            "setblock 2 240 2 minecraft:grass_block",
-            "place feature minecraft:oak 2 241 2",
+            f"tp @a {self.arena_position(dz=2, centered=True)} -90 29",
+            f"setblock {self.arena_position(dx=2, dy=-1, dz=2)} minecraft:grass_block",
+            f"place feature minecraft:oak {trunk}",
             "gamemode survival @a",
             "item replace entity @a hotbar.0 with minecraft:diamond_axe",
         )
-        self.condition("if block 2 244 2 minecraft:oak_log")
-        self.client("chop 2 241 2", seconds=26)
-        self.condition("unless block 2 244 2 minecraft:oak_log")
+        self.condition(f"if block {top} minecraft:oak_log")
+        self.client(f"chop {trunk}", seconds=26)
+        self.condition(f"unless block {top} minecraft:oak_log")
         return "An axe used on the bottom log also removed the untouched upper log."
 
     def death_and_recovery(self):
@@ -125,8 +167,8 @@ class Probes:
             "clear @a",
             "gamerule keepInventory false",
             "gamerule doImmediateRespawn true",
-            "tp @a 0.5 241 0.5",
-            "spawnpoint @a 0 241 1",
+            f"tp @a {self.arena_position(centered=True)}",
+            f"spawnpoint @a {self.arena_position(dz=1)}",
             "item replace entity @a hotbar.0 with artifacts:power_glove",
         )
         try:
@@ -162,9 +204,7 @@ def main():
         probes.case("YUNG's Bridges", probes.bridge)
         probes.command("forceload remove -48 -48 48 48", seconds=50)
     elif mode == "client":
-        probes.command("forceload add 0 0", seconds=45)
-        probes.condition("if loaded 0 240 0")
-        probes.command("fill -4 240 -4 6 240 6 minecraft:stone", "tp @a 0.5 241 0.5")
+        probes.prepare_arena()
         probes.case("Iron Chests", probes.iron_chest)
         probes.case("HT's TreeChop", probes.tree)
         probes.case("Corpse", probes.death_and_recovery)
@@ -174,7 +214,15 @@ def main():
             probes.results["Corpse x Curios"] = {"status": "BLOCKED", "detail": "Corpse setup or transfer failed."}
     else:
         raise ValueError(f"Unknown mode: {mode}")
-    Path(report).write_text(json.dumps(probes.results, indent=2) + "\n")
+    lines = probes.server_log.read_text(errors="replace").splitlines()
+    warnings = [
+        line for line in lines
+        if re.search(r"DISTXFORM.*invalid dist DEDICATED_SERVER|Trying to set block entity", line)
+    ]
+    result = {"cases": probes.results, "serverWarnings": warnings[:20], "serverWarningCount": len(warnings)}
+    Path(report).write_text(json.dumps(result, indent=2) + "\n")
+    for warning in warnings[:5]:
+        print(warning, flush=True)
     return int(any(result["status"] != "PASS" for result in probes.results.values()))
 
 
