@@ -1,0 +1,109 @@
+name: NeoForge client graphical smoke test
+
+on:
+  push:
+    branches:
+      - test-harness
+  workflow_dispatch:
+
+jobs:
+  client-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install graphical runtime
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb imagemagick libgl1-mesa-dri libgl1-mesa-glx libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2t64
+      - name: Download Prism Launcher
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p test-harness/runtime/tools test-harness/runtime/prism
+          curl --fail --location --retry 3 https://github.com/PrismLauncher/PrismLauncher/releases/download/11.1.1/PrismLauncher-Linux-x86_64.AppImage -o test-harness/runtime/tools/PrismLauncher.AppImage
+          chmod +x test-harness/runtime/tools/PrismLauncher.AppImage
+      - name: Create Prism instance and copy client mods
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$PWD/test-harness/runtime/prism"
+          INSTANCE="$ROOT/instances/mods-testspace-client"
+          GAME="$INSTANCE/minecraft"
+          mkdir -p "$GAME/mods" "$GAME/screenshots" "$GAME/logs"
+          cat > "$INSTANCE/instance.cfg" <<'CFG'
+          InstanceType=OneSix
+          name=Mods-TestSpace Client
+          CFG
+          cat > "$INSTANCE/mmc-pack.json" <<'JSON'
+          {
+            "formatVersion": 1,
+            "components": [
+              {"uid": "net.minecraft", "version": "1.21.1", "important": true},
+              {"uid": "net.neoforged", "version": "21.1.265"}
+            ]
+          }
+          JSON
+          cp "01 - CLIENTE (solo cliente)"/*.jar "$GAME/mods/"
+          cp "03 - AMBOS (cliente y servidor)"/*.jar "$GAME/mods/"
+      - name: Launch client in virtual display and inspect graphics
+        shell: bash
+        run: |
+          set -uo pipefail
+          ROOT="$PWD/test-harness/runtime/prism"
+          INSTANCE="$ROOT/instances/mods-testspace-client"
+          GAME="$INSTANCE/minecraft"
+          APP="$PWD/test-harness/runtime/tools/PrismLauncher.AppImage"
+          set +e
+          timeout 180s xvfb-run -a -s "-screen 0 1280x720x24" "$APP" -d "$ROOT" -l mods-testspace-client --offline ModsTestClient > test-harness/runtime/client-launcher.log 2>&1
+          LAUNCH_EXIT=$?
+          sleep 3
+          if command -v import >/dev/null 2>&1; then
+            import -window root "$GAME/client-smoke-screen.png" 2>/dev/null || true
+          fi
+          echo "launch_exit=$LAUNCH_EXIT" > test-harness/runtime/client-status.txt
+          if [ -f "$GAME/logs/latest.log" ]; then
+            cp "$GAME/logs/latest.log" test-harness/runtime/client-latest.log
+          fi
+          python3 - <<'PY'
+          import json, pathlib, re
+          game=pathlib.Path("test-harness/runtime/prism/instances/mods-testspace-client/minecraft")
+          log_path=game/"logs/latest.log"
+          log=log_path.read_text(errors="replace") if log_path.exists() else ""
+          crash=list((game/"crash-reports").glob("*.txt")) if (game/"crash-reports").exists() else []
+          checks={
+            "logFound": bool(log),
+            "clientEnvironment": bool(re.search(r"EnvType.CLIENT|ModLauncher.*CLIENT|Minecraft",log)),
+            "noFatalCrash": not bool(re.search(r"Exception in thread|Fatal error|The game crashed|OutOfMemoryError|NoSuchMethodError|NoClassDefFoundError|ModLoadingException",log)),
+            "noRenderFailure": not bool(re.search(r"OpenGL error|GL_INVALID|GLFW error|Failed to create.*window|Could not initialize.*renderer",log)),
+            "noTextureFailure": not bool(re.search(r"missingno|Unable to load texture|Unable to load model",log)),
+            "noMixinFailure": not bool(re.search(r"Mixin apply failed|Mixin transformation failed|Critical injection failure",log)),
+            "crashReports": len(crash)
+          }
+          status="PASS" if all(checks.values()) else "FAIL"
+          report={"status":status,"launchExit":LAUNCH_EXIT,"checks":checks,"log":"minecraft/logs/latest.log"}
+          pathlib.Path("test-harness/runtime/client-report.json").write_text(json.dumps(report,indent=2))
+          print(json.dumps(report,indent=2))
+          if status!="PASS":
+              raise SystemExit(1)
+          PY
+      - name: Upload client logs and screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neoforge-client-smoke-results
+          path: |
+            test-harness/runtime/client-report.json
+            test-harness/runtime/client-status.txt
+            test-harness/runtime/client-launcher.log
+            test-harness/runtime/client-latest.log
+            test-harness/runtime/prism/instances/mods-testspace-client/minecraft/logs/
+            test-harness/runtime/prism/instances/mods-testspace-client/minecraft/client-smoke-screen.png
+          if-no-files-found: warn
