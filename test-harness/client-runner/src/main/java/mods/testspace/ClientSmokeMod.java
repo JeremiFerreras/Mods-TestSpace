@@ -3,8 +3,8 @@ package mods.testspace;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
-import net.minecraft.client.multiplayer.ServerAddress;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -31,7 +31,7 @@ public final class ClientSmokeMod {
             client.screen,
             client,
             ServerAddress.parseString("127.0.0.1:25565"),
-            new ServerData("Mods-TestSpace CI", "127.0.0.1:25565", false),
+            new ServerData("Mods-TestSpace CI", "127.0.0.1:25565", ServerData.Type.OTHER),
             true,
             null
         );
